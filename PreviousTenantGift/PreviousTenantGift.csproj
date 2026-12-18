@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <GameManaged Condition="'$(GameManaged)' == ''">F:/SteamLibrary/steamapps/common/Probably Stolen/Probably Stolen_Data/Managed</GameManaged>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManaged)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="Assembly-CSharp-firstpass" HintPath="$(GameManaged)/Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManaged)/UnityEngine.JSONSerializeModule.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(GameManaged)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameManaged)/0Harmony.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="PackageMod" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath);manifest.xml" DestinationFolder="package/PreviousTenantGift" />
+    <Copy SourceFiles="Textures/Items/gift.png" DestinationFolder="package/PreviousTenantGift/Textures/Items" />
+  </Target>
+</Project>
+
+
+

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>deep_space_tcg</ID>
+  <Name>Deep Space TCG</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>0.6.17</ModVersion>
+  <Description>Deep Space TCG v0.6.17: Adjust deck case position and restore native cash register sounds for tournament fees and prizes.</Description>
+  <GameVersions />
+  <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
+  <Dependencies />
+  <Capabilities />
+</Manifest>

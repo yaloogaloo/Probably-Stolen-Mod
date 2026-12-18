@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>previous_tenant_gift</ID>
+  <Name>前任房主的礼物 / Previous Tenant's Gift</Name>
+  <Author>Previous Tenant Gift</Author>
+  <ModVersion>0.2.3</ModVersion>
+  <Description>Leave a satchel in the trash overnight. The Mentor can return its contents to the next tenant.</Description>
+  <GameVersions><Version>0.46D</Version></GameVersions>
+  <Prerequisites />
+  <Assemblies><Assembly>PreviousTenantGift.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>
+

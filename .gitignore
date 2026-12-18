@@ -1,0 +1,61 @@
+# Local SDKs, tools, and their caches
+/.tools/
+
+# Build output and generated packages
+**/bin/
+**/obj/
+dist/
+release/
+*.nupkg
+*.snupkg
+*.zip
+*.7z
+*.rar
+
+# Local validation data, runtime logs, and save backups
+/validation/
+*.log
+*.es3
+*.es3.bak
+*.dmp
+
+# Game assemblies, executables, and debug symbols (reference locally)
+*.dll
+*.exe
+*.pdb
+*.mdb
+
+# IDE and per-user settings
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Credentials and local environment settings
+.env
+.env.*
+!.env.example
+
+# OS and temporary files
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.temp
+_tmp/
+*~
+
+# IDE caches and Python bytecode
+.vscode/
+__pycache__/
+*.pyc
+
+# Local logs, release archives, backups, and build packages
+logs/
+releases/
+backups/
+_backups/
+package/
+.test/

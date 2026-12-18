@@ -1,0 +1,11 @@
+"workshopitem"
+{
+	"appid"		"4348910"
+	"publishedfileid"		"3844727766"
+	"contentfolder"		"D:\\project\\temp_project\\modder\\Probably Stolen\\MatterReplicator\\package\\matter_replicator"
+	"previewfile"		"D:\\project\\temp_project\\modder\\Probably Stolen\\MatterReplicator\\workshop-preview.png"
+	"visibility"		"0"
+	"title"		"物质复制器 | Matter Replicator"
+	"description"		"新增一台完全融入原版机制的超科技生产机器「物质复制器（Matter Replicator）」：\n\n• 机器规格：3×3 占格、高危级违禁品、基础售价 20,000 Cr，买断房产解锁超科技走私犯后等权随机上架。\n• 非消耗模板复制：放入合法物品作为模板，完成后将复制品送入 5×5 输出区（支持原版溢流），原始模板不会消耗。\n• 生产锁定与取消：正式通电启动后锁定输入与模组，完成后自动解锁；运行中右键「切换」可强制取消任务、清零进度并解锁。\n• 支持原版模组（含正负双向加成）：效率影响耗电、性能影响每日工作量（默认 100，最低 1）、质量每 +250% 额外复制 1 件（-250% 可降至 0 件）。\n• 工作量公式：W = clamp(P + 100×floor(P/100) + 1000×floor(P/1000), 1, 1,000,000,000)。\n• 葡萄酒置于机器内暂停陈化；内置右侧原版说明书；零敏感权限声明。"
+	"changenote"		"v0.1.11：进一步隔离 HypertechBatteryHelper.FindHypertechBattery 与 CurrentConverterHelper（GetHostMachine / FindConverter），确保输入模板槽或输出区内的超科技能源单元/电流转换器不会导致超科技涡轮增压器（CanBoostNow）误判供电不足而拒绝加速。"
+}

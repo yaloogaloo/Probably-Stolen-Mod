@@ -1,0 +1,14 @@
+{
+  "_note": "DeepSpaceTCG 全部 NPC 对话文本配置文件（UTF-8）。可直接手工润色修改，支持占位符：{price}=卡包单价，{budget}=买家预算，{favorite}=粉丝最爱卡名。",
+  "merchant_greeting": "今天到了一批新卡，爆金率很高哦，要买吗？",
+  "duelist_greeting": "我刚偷...呃，捡了几张卡，想看看吗？",
+  "buyer_prefix": "老板，有什么好卡卖吗，我预算是 {budget}。",
+  "buyer_fighter": "我预算是 {budget}。有什么好卡吗？如果是冠军卡我愿意多加钱哦",
+  "buyer_fan": "你这里有「{favorite}」吗？只要是它的卡，我愿意加钱。其他卡也可以看看，我预算是 {budget}。",
+  "buyer_collector": "我只收集RR及以上的稀有卡，如果你这里有禁卡我也愿意高价收。",
+  "weekly_merchant_here": "商人的货舱已到港，今天进店可无限补货。",
+  "weekly_merchant_away": "今日没有卡包专船靠港，周一固定补货。",
+  "mentor_tcg_1": "最近这个叫宝可梦的卡牌游戏在空间站火了，也不懂为什么这些纸做的小卡片能卖那么多钱。",
+  "mentor_tcg_2": "但是这是门好生意，这个卡册送给你，你可以把卡牌都放进去。",
+  "mentor_tcg_3": "提醒你一下，你别和他们一样，也把赚来的钱都买卡牌了。"
+}

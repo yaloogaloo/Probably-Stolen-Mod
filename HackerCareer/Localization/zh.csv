@@ -1,0 +1,41 @@
+profession,义体制造商
+profession_desc,使用打印机预装的金属锭制造拾荒义肢。解禁后可以出售或带去垃圾场使用。
+gear,3D 打印机 / 义体破解终端
+supplies,两块电池 / 金属打印模块 / 义肢与塑料瓶配方芯片 / 打印机预装四块一般纯度金属锭
+arm,拾荒义肢
+arm_desc,可强化垃圾场搜索的动力义肢。
+chip,拾荒义肢配方芯片
+terminal,义体破解终端
+modules,模组
+enabled,已启用。前往垃圾场时需随身携带。
+disabled,已停用。
+failure,拾荒义肢已永久报废。
+failure_wound,拾荒义肢已永久报废，并造成轻伤。
+printer,3D 打印机
+printer_module,金属打印模块
+furnace,熔炉
+battery,能量信用
+quality_module,系统质量模组
+legacy,已停用的旧设备
+legacy_desc,由旧档恢复。打开旧机器可取回内部物品。
+recover,取回物品
+legacy_save,旧版经营存档
+arm_stats,实际输出 {0}% / 完好度 {1}% / {2}。激活后随身携带前往垃圾场。
+arm_scrapped,已报废 / 实际输出 {0}% / 失去拾荒增益。
+chip_desc,每件义肢消耗一块金属锭，需要金属打印模块。实际消耗的锭的纯度决定初始输出。
+terminal_desc,放入义体并供电后自动在夜间破解。完成后从输出盘取走。
+terminal_legacy_placement,这台终端保留旧占格。请把左上角移到一块可放下 3×3 的空位，再保存并读档扩格。
+input,输入
+output,输出
+label_category,标示输出等级
+label_low,低频
+label_standard,标准
+label_perfect,完美
+label_overlimit,超限
+cyberware_type,义体
+manual_name,破解终端使用说明
+manual_body,接通电源并将义肢放入输入盘，终端夜间自动破解，完成后送入输出盘。 | 效率降低耗电。 | 性能提高破解速度。 | 质量提高每次破解后的解禁率增量。 | 将义肢放回输入盘即可再次破解。
+scav_low,降低受伤概率
+scav_standard,更易发现稀有物品
+scav_perfect,常规受伤概率减半 / 多一次搜索 / 有机会发现高价值物资
+scav_overlimit,降低常规受伤率 / 多一次搜索 / 有机会发现更稀有的物资与违禁品 / 硬件风险较高

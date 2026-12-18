@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>sample_calendar_consumer</ID>
+  <Name>Sample Calendar Consumer | 日历依赖示例</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>0.2.0</ModVersion>
+  <Description>演示 API v2 日历查询、年度生日、指定年份事件及真实日期推进回调。</Description>
+  <GameVersions />
+  <Prerequisites><Mod>game_calendar_framework</Mod></Prerequisites>
+  <Assemblies><Assembly>SampleCalendarConsumer.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

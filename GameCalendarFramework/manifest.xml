@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>game_calendar_framework</ID>
+  <Name>Game Calendar Framework | 游戏日历框架</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>0.2.0</ModVersion>
+  <Description>为《Probably Stolen（深空当铺）》提供六个月纪年、实体日历、日程窗口与跨 Mod 事件注册。</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies><Assembly>GameCalendarFramework.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>shared_storage_chest_v2</ID>
+  <Name>共享储物箱 | Shared Storage Chest</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>1.0.6</ModVersion>
+  <Description>使用原版超科技箱子的两张 Sheet，在正常读档与过夜存档之间共享物品。</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies><Assembly>SharedStorageChestV2.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

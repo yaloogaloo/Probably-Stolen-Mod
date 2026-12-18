@@ -1,0 +1,10 @@
+"workshopitem"
+{
+	"appid"		"4348910"
+	"publishedfileid"		"3837819493"
+	"contentfolder"		"D:\\project\\temp_project\\modder\\Probably Stolen\\PreviousTenantGift\\package\\PreviousTenantGift"
+	"visibility"		"0"
+	"title"		"前任房主的礼物 / Previous Tenant's Gift"
+	"description"		"把赠礼挎包留在垃圾箱，过夜后下一任房主可在新档选择特性，并在第一天从导师的谈判柜台领取礼物。支持正常开场与跳过开场。"
+	"changenote"		"v0.2.0：导师在第一天通过原版谈判柜台交付礼物。"
+}

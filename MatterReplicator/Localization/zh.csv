@@ -1,0 +1,12 @@
+key,text
+item_matter_replicator_name,物质复制器
+item_matter_replicator_desc,通过质子级的微观编辑，实现了物品的完美复制，但是极度危险，使用请注意安全。
+ui_matter_replicator_panel_input,输入
+ui_matter_replicator_panel_output,输出
+ui_matter_replicator_status_active,状态：正在复制【{0}】
+ui_matter_replicator_work_progress,工作量：{0} / {1}（{2}%）
+ui_matter_replicator_preview_work,所需工作量：{0}
+ui_matter_replicator_daily_work,每日工作量：{0}
+ui_matter_replicator_reject_forbidden,该类别物品不可复制（禁止复制机器、模组、容器、文档、活物和剧情关键物品）。
+ui_matter_replicator_manual_title,物质复制器说明
+ui_matter_replicator_manual_desc,"[模组影响]：\n效率：降低耗电。\n性能：提高每日工作量。\n质量：每 +250% 额外复制 1 件。\n\n[操作说明]：\n生产期间锁定输入与模组。\n右键切换可取消任务、清零进度并解锁。"

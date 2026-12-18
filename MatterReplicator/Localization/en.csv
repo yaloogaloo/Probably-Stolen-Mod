@@ -1,0 +1,12 @@
+key,text
+item_matter_replicator_name,Matter Replicator
+item_matter_replicator_desc,"Achieves perfect item replication through proton-level microscopic editing, but is extremely dangerous. Please use with caution."
+ui_matter_replicator_panel_input,Input
+ui_matter_replicator_panel_output,Output
+ui_matter_replicator_status_active,Status: Replicating [{0}]
+ui_matter_replicator_work_progress,Workload: {0} / {1} ({2}%)
+ui_matter_replicator_preview_work,Required Workload: {0}
+ui_matter_replicator_daily_work,Daily Workload: {0}
+ui_matter_replicator_reject_forbidden,"This item type cannot be replicated (machines, modules, containers, documents, live creatures, and story key items are forbidden)."
+ui_matter_replicator_manual_title,Matter Replicator Manual
+ui_matter_replicator_manual_desc,"[Module Effects]:\nEfficiency: Reduces power consumption.\nPerformance: Increases daily work output.\nQuality: Every +250% adds 1 replica.\n\n[Operation]:\nInput items and modules are locked during production.\nUse Toggle to cancel the task, reset progress, and unlock them."

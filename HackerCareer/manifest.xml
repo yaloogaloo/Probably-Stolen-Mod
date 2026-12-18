@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>hacker_career</ID>
+  <Name>义体制造商 | Cyberware Manufacturer</Name>
+  <Author>Cyberware Manufacturer</Author>
+  <ModVersion>0.7.0</ModVersion>
+  <Description>Smelt metal, print cyberware, unlock output and improve scavenging.</Description>
+  <GameVersions><Version>0.46D</Version></GameVersions>
+  <Prerequisites />
+  <Assemblies><Assembly>CyberwareManufacturer.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>
+

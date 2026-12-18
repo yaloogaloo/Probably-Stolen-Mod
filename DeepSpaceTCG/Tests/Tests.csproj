@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">F:\SteamLibrary\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</GameManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Native/**/*.cs" />
+    <Compile Include="../CardTooltip.cs" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="true" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" />
+    <Compile Include="../CardPool.cs" />
+    <Compile Include="../CardImages.cs" />
+    <Compile Include="../Acceptance.cs" />
+    <Compile Include="../Album.cs" />
+    <Compile Include="../Economy.cs" />
+    <Compile Include="../League.cs" />
+    <Compile Include="../BattleSimulator.cs" />
+    <Compile Include="../Market.cs" />
+    <Compile Include="../Delivery.cs" />
+  </ItemGroup>
+</Project>
+
+
+

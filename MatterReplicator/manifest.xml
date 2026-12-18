@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>matter_replicator</ID>
+  <Name>物质复制器 | Matter Replicator</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>0.1.11</ModVersion>
+  <Description>新增超科技机器「物质复制器（Matter Replicator）」：通过质子级的微观编辑，实现了物品的完美复制，但是极度危险，使用请注意安全。</Description>
+  <GameVersions />
+  <Assemblies>
+    <Assembly>MatterReplicator.dll</Assembly>
+  </Assemblies>
+  <Dependencies />
+  <Capabilities />
+</Manifest>

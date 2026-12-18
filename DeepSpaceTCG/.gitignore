@@ -1,0 +1,6 @@
+bin/
+obj/
+package/
+logs/
+releases/*.zip
+__pycache__/
