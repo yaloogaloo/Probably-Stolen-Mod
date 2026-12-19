@@ -1,0 +1,22 @@
+bin/
+obj/
+Obj/
+package/
+logs/
+Logs/
+Temp/
+Library/
+UserSettings/
+releases/
+*.zip
+__pycache__/
+tools/.ygo_cache/
+tools/__pycache__/
+
+# Unity foil builder caches
+UnityFoilBuilder/Library/
+UnityFoilBuilder/Temp/
+UnityFoilBuilder/Logs/
+UnityFoilBuilder/UserSettings/
+UnityFoilBuilder/obj/
+UnityFoilBuilder/AssetBundles/

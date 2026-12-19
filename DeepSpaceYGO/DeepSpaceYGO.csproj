@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>DeepSpaceYGO</AssemblyName>
+    <RootNamespace>DeepSpaceYGO</RootNamespace>
+    <Version>0.1.13</Version>
+    <DebugType>none</DebugType>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">F:\SteamLibrary\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</GameManagedDir>
+    <OutputPath>package/deep_space_ygo/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Library/**;Temp/**;Obj/**;Logs/**;UnityFoilBuilder/**;AssetBundles/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove="UnityFoilBuilder/**/*.cs" />
+    <Compile Remove="Library/**/*.cs" />
+    <Compile Remove="Temp/**/*.cs" />
+    <Compile Remove="Obj/**/*.cs" />
+    <Compile Remove="Logs/**/*.cs" />
+    <Compile Remove="AssetBundles/**/*.cs" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AssetBundleModule" HintPath="$(GameManagedDir)/UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameManagedDir)/0Harmony.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManagedDir)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(GameManagedDir)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(GameManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <None Update="manifest.xml;preview.jpg;deep_space_ygo_workshop_preview.jpg;Sounds/*.wav;card_download_map_zh.csv;Data/*.csv;Data/*.json;Textures/Items/*.png;Textures/cards/**/*;Textures/packs/*.png;Textures/news_*.png;Textures/booster_pack.png;Textures/card_back.png;Textures/album_cover.png;Textures/deck_case.png;Textures/binder_spread.png" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManagedDir)/UnityEngine.JSONSerializeModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AudioModule" HintPath="$(GameManagedDir)/UnityEngine.AudioModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyYgoFoilBundle" AfterTargets="Build">
+    <Copy SourceFiles="Assets/Bundles/ygo_foil.bundle"
+          DestinationFiles="$(OutputPath)ygo_foil.bundle"
+          SkipUnchangedFiles="true"
+          Condition="Exists('Assets/Bundles/ygo_foil.bundle')" />
+  </Target>
+</Project>
