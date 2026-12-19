@@ -78,7 +78,7 @@ namespace DeepSpaceTCG
             if (card == null) return role==Role.Collector ? 0 : 100;
             if (status == Status.Banned && role != Role.Collector) return 0;
             if (role == Role.Collector)
-                return status == Status.Banned ? 200 : (CardPool.Rank(card) < 3 ? 0 : 120);
+                return status == Status.Banned ? 200 : (CardPool.Rank(card) < 2 ? 0 : 120);
             if (role == Role.Fighter && status == Status.Hot) return 100+StrengthBonus;
             if (role == Role.Fan && !string.IsNullOrEmpty(favorite) && card.Name.Contains(favorite)) return 100+FanBonus;
             return 100;
@@ -100,15 +100,19 @@ namespace DeepSpaceTCG
         {
             var rng = new Random(unchecked(seed ^ (day * 1000003)));
             var visits = new System.Collections.Generic.List<Visit>();
-            if ((day - 1) % 7 == 0 || rng.Next(100) < 12)
+            if ((day - 1) % 7 == 0 || rng.Next(100) < 25)
                 visits.Add(Visit.Create(Role.Merchant, pool, rng));
-            int roll=rng.Next(100);
-            if(roll<40)
+            int roll = rng.Next(100);
+            if (roll < 75) // 75% 总概率：买家与散卡卖家合并池，内部随机分配
             {
-                int r=rng.Next(100);
-                visits.Add(Visit.Create(r<45?Role.Citizen:r<70?Role.Fighter:Role.Fan,pool,rng));
+                int r = rng.Next(100);
+                Role picked = r < 25 ? Role.Citizen
+                            : r < 45 ? Role.Fighter
+                            : r < 65 ? Role.Fan
+                            : r < 80 ? Role.Duelist
+                            : Role.Collector;
+                visits.Add(Visit.Create(picked, pool, rng));
             }
-            else if(roll<46) visits.Add(Visit.Create(Role.Duelist,pool,rng));
             return new Agenda { day=day, visits=visits.ToArray(), queued=false, upperRoll=rng.Next(4)==0 };
         }
     }

@@ -36,7 +36,7 @@ namespace DeepSpaceTCG
         }
 
         internal static bool HasCardGuest(List<StoreClient> queue) =>
-            queue.Exists(c=>CardVisit(c) && c.identifier!="deep_space_tcg.visit.Merchant");
+            queue.Exists(c=>CardVisit(c) && c.identifier!="deep_space_tcg.visit.Merchant" && c.identifier!="deep_space_tcg.visit.Duelist");
 
         private void Schedule(StoreClientManager manager)
         {
@@ -69,6 +69,10 @@ namespace DeepSpaceTCG
                     {
                         if(queue.Exists(c=>c?.identifier=="deep_space_tcg.visit.Merchant")) continue;
                     }
+                    else if(visit.role==Role.Duelist)
+                    {
+                        if(queue.Exists(c=>c?.identifier=="deep_space_tcg.visit.Duelist")) continue;
+                    }
                     else
                     {
                         if(guest || visit.role==Role.Collector) continue;
@@ -77,7 +81,7 @@ namespace DeepSpaceTCG
                     }
                     if(!Queue(manager,visit,false)) continue;
                     admitted.Add(visit);
-                    if(visit.role!=Role.Merchant) guest=true;
+                    if(visit.role!=Role.Merchant && visit.role!=Role.Duelist) guest=true;
                 }
                 plan.visits=admitted.ToArray();
                 plan.queued=true;
