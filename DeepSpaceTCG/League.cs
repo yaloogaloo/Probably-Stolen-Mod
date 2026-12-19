@@ -195,7 +195,7 @@ namespace DeepSpaceTCG
                 {
                     name = string.IsNullOrWhiteSpace(playerName) ? "开店的" : playerName,
                     deckId = "player_custom",
-                    deckName = "自组参赛卡组",
+                    deckName = "自组卡组盒",
                     summary = string.Join("、", summaryNames),
                     archetype = "店主自组",
                     weight = 1.0f,

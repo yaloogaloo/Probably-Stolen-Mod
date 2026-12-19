@@ -49,7 +49,7 @@ namespace DeepSpaceTCG
             {
                 Func<string> title = () => "报名决斗大赛";
                 Func<string> desc = () => FavorDescription;
-                Func<string> bought = () => "已解锁：墙面右上角「参赛卡组」槽位已开启。";
+                Func<string> bought = () => "已解锁：墙面右上角「卡组盒」槽位已开启。";
 
                 var def = new NetworkUpgrade(TournamentFavorId)
                 {
@@ -103,7 +103,7 @@ namespace DeepSpaceTCG
 
         private void OnTournamentFavorUnlocked()
         {
-            Report("已解锁「报名决斗大赛」！墙面右上角已开启 20 张参赛卡组槽位。");
+            Report("已解锁「报名决斗大赛」！墙面右上角已开启 20 张卡组盒槽位。");
             UpdateWallSlot();
         }
 
@@ -209,7 +209,7 @@ namespace DeepSpaceTCG
 
         internal static void ConfigureWallCase(GameItem item,PixelWindow contents)
         {
-            item.name="参赛卡组";
+            item.name="卡组盒";
             item.shortDescription="带着卡组，在周末晚上参加决斗大赛吧，冠军在朝你招手！";
             item.SetValue(0);
             item.SetStack(1);
@@ -298,7 +298,7 @@ namespace DeepSpaceTCG
 
         private bool EnsureDeckGrid()
         {
-            if(deckLoadFailed) { Report("参赛卡组读取失败，原存档已保留。"); return false; }
+            if(deckLoadFailed) { Report("卡组盒读取失败，原存档已保留。"); return false; }
             if(deckGrid!=null) return true;
             try
             {
@@ -306,7 +306,7 @@ namespace DeepSpaceTCG
                 deckGrid.mayInventoryAddItemFunc=AcceptDeckCard;
                 // Match DirectoryUtils.CreateGridWindow. Reserve space inside the intake,
                 // never by enlarging the chrome or positioning text over the title.
-                deckWindow=new PixelWindow(true,"参赛卡组",WindowStyle.Machinery);
+                deckWindow=new PixelWindow(true,"卡组盒",WindowStyle.Machinery);
                 var status=new MachineryText("").SetMinHeight(StatusHeight);
                 var footer=new MachineryText("").SetMinHeight(FooterHeight);
                 var content=MachineryStack.Vertical(status,deckGrid,footer);
@@ -337,7 +337,7 @@ namespace DeepSpaceTCG
             {
                 log.Error("TCG deck restore: "+ex);
                 DestroyDeckWindow();
-                Report("参赛卡组暂时无法打开，原有卡牌已保留。");
+                Report("卡组盒暂时无法打开，原有卡牌已保留。");
                 return false;
             }
         }

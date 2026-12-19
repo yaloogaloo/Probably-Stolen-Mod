@@ -112,13 +112,26 @@ namespace DeepSpaceTCG
                 Role.Merchant => MerchantTemplate(),
                 Role.Duelist => StoreClientListSupplier.CreateScavMaterialSeller(),
                 Role.Collector => StoreClientList.CreateUpperLowerVisitorLuxury(),
+                Role.Bankrupt => StoreClientList.CreateScavGeneral(),
                 _ => StoreClientList.CreateSpacerClientFood()
             };
             client.identifier = id + ".visit." + visit.role;
             client.AddTag(client.identifier);
             client.displayName = visit.DisplayName(client.displayName);
             ModHelper.SetClientSource(client, id);
-            if (visit.Seller)
+            if (visit.role == Role.Bankrupt)
+            {
+                var offer = CreateBankruptBarter();
+                client.SetBarterOffer(offer);
+                client.mainDialogue = new Dialogue().SetText(client.displayName, dialogues.bankrupt_greeting)
+                    .SetEndAction(() =>
+                    {
+                        if (!enabled || PlayerStore.Instance.currentClientInstance?.GetClientBlueprint() != client)
+                            return;
+                        client.barterOffer?.InstanciateOffer();
+                    });
+            }
+            else if (visit.Seller)
             {
                 client.isOfferWholesale = false;
                 string line = visit.role == Role.Merchant
@@ -297,6 +310,38 @@ namespace DeepSpaceTCG
             client.clientBuyingIdList.Clear();
             client.SetClientBudget(visit.budget);
             client.isRequireVariety = false;
+        }
+
+        // Native food multi-offer pattern: three AddOfferSet actions + one requiredItemTag condition.
+        internal static BarterOffer CreateBankruptBarter()
+        {
+            var offer = new BarterOffer
+            {
+                barterTextBody = "用一张 R 及以上卡牌换物资",
+                acceptedResponse = "成了，这堆给你。",
+                deniedResponse = "这不是我想要的卡。"
+            };
+            offer.AddOfferSet(() =>
+            {
+                for (int i = 0; i < 8; i++)
+                    PlayerStore.Instance.AddDirectSellingItemToTable("dream_dust");
+            });
+            offer.AddOfferSet(() =>
+            {
+                for (int i = 0; i < 5; i++)
+                    PlayerStore.Instance.AddDirectSellingItemToTable("water_ration");
+            });
+            offer.AddOfferSet(() =>
+            {
+                for (int i = 0; i < 2; i++)
+                    PlayerStore.Instance.AddDirectSellingItemToTable("small_raw_meat");
+            });
+            offer.conditions.Add(new BarterCondition
+            {
+                requiredItemTag = RarePlusTag,
+                requiredDisplay = "R及以上卡牌"
+            });
+            return offer;
         }
 
         // Null delegates to vanilla. Matching both predicates also covers specialist dialogue.

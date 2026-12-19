@@ -205,6 +205,7 @@ namespace DeepSpaceTCG
         private void ShowAlbum()
         {
             if (!enabled || CustomUIManager.Instance == null || EmporiumEntry.Instance == null) return;
+            if(filter.Sort<0 || filter.Sort>2) filter.Sort=0;
             bool opening=activeAlbumUI?.Body==null || !CustomUIManager.Instance.IsOpen(AlbumId);
             if (opening)
             {
@@ -293,9 +294,9 @@ namespace DeepSpaceTCG
                 }
             }
             Arrow(20,13,true,1,()=>{filter.Descending=!filter.Descending;Refresh();});
-            string[] sorts={"默认","稀有度","价值","先后"};
+            string[] sorts={"默认","稀有度","价值"};
             int k=0;
-            foreach(int sort in new[]{1,2,3,0})
+            foreach(int sort in new[]{1,2,0})
                 Chip(sorts[sort],55+64*k++,60,()=>filter.Sort==sort,()=>{filter.Sort=sort;Refresh();});
             k=0;
             foreach(int g in new[]{0,8,7,6,5,4,3,2,1})

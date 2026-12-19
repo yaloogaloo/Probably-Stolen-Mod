@@ -8,6 +8,7 @@ namespace DeepSpaceTCG
     {
         public string merchant_greeting = "今天到了一批新卡，爆金率很高哦，要买吗？";
         public string duelist_greeting = "我刚偷...呃，捡了几张卡，想看看吗？";
+        public string bankrupt_greeting = "求求你，给我一张R卡吧，我这里拿东西跟你换。";
         public string buyer_prefix = "老板，有什么好卡卖吗，我预算是 {budget}。";
         public string buyer_fighter = "我预算是 {budget}。有什么好卡吗？如果是冠军卡我愿意多加钱哦";
         public string buyer_fan = "你这里有「{favorite}」吗？只要是它的卡，我愿意加钱。其他卡也可以看看，我预算是 {budget}。";
@@ -31,6 +32,7 @@ namespace DeepSpaceTCG
                 if (!string.IsNullOrWhiteSpace(parsed.mentor_tcg_1)) book.mentor_tcg_1 = parsed.mentor_tcg_1;
                 if (!string.IsNullOrWhiteSpace(parsed.merchant_greeting)) book.merchant_greeting = parsed.merchant_greeting;
                 if (!string.IsNullOrWhiteSpace(parsed.duelist_greeting)) book.duelist_greeting = parsed.duelist_greeting;
+                if (!string.IsNullOrWhiteSpace(parsed.bankrupt_greeting)) book.bankrupt_greeting = parsed.bankrupt_greeting;
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_prefix)) book.buyer_prefix = parsed.buyer_prefix;
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_fighter)) book.buyer_fighter = parsed.buyer_fighter;
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_fan)) book.buyer_fan = parsed.buyer_fan;

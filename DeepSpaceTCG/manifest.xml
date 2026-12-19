@@ -3,8 +3,8 @@
   <ID>deep_space_tcg</ID>
   <Name>Deep Space TCG</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.6.19</ModVersion>
-  <Description>Deep Space TCG v0.6.19: Collectors buy R and above, and card visitors arrive more often.</Description>
+  <ModVersion>0.6.20</ModVersion>
+  <Description>Deep Space TCG v0.6.20: The bankrupt card trader barters for R and above cards.</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
   <Dependencies />

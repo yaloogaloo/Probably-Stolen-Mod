@@ -89,6 +89,11 @@ namespace DeepSpaceTCG
 
         private string CardName(string key) => pool.Find(key)?.Name ?? key;
         private string Core(Player p) => CardName(p.deck.OrderByDescending(k => CardPool.Rank(pool.Find(k))).First());
+        private string ShownDeck(Player p)
+        {
+            string name=p.deckName ?? Core(p);
+            return name=="自组参赛卡组" ? "自组卡组盒" : name;
+        }
 
         private void Bet(int week, int choice, string amount)
         {
@@ -125,7 +130,7 @@ namespace DeepSpaceTCG
                     var player = result.players[idx];
                     string record = (result.wins != null && idx < result.wins.Length)
                         ? $"（{result.wins[idx]}胜{total - 1 - result.wins[idx]}负）" : "";
-                    window.AddLabel($"{rank+1}   {player.name}{record}   ·   {player.deckName ?? Core(player)}");
+                    window.AddLabel($"{rank+1}   {player.name}{record}   ·   {ShownDeck(player)}");
                     if (rank == 0 || rank == total - 1)
                         window.AddLabel((rank==0?"冠军阵容   ":"垫底阵容   ")+
                             (string.IsNullOrEmpty(player.summary)?string.Join("、",player.deck.Select(CardName)):player.summary));
@@ -154,7 +159,7 @@ namespace DeepSpaceTCG
             {
                 int choice = i;
                 var p = week.players[i];
-                string text = $"{p.name}    {p.deckName ?? Core(p)}    ×{Week.Odds}";
+                string text = $"{p.name}    {ShownDeck(p)}    ×{Week.Odds}";
                 if (open) window.AddButton("下注  ·  " + text, () => Bet(week.number, choice, amount));
                 else window.AddLabel(text);
                 window.AddLabel($"{p.archetype}  ·  强度 {p.weight:0.00}   {p.summary}");

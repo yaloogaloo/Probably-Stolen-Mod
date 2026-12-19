@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace DeepSpaceTCG
 {
-    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist }
+    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt }
 
     [Serializable]
     internal sealed class Visit
@@ -23,6 +23,7 @@ namespace DeepSpaceTCG
             Role.Fan => "卡牌情怀党",
             Role.Collector => "上层区卡牌收集党",
             Role.Merchant => "卡牌商人",
+            Role.Bankrupt => "破产的牌佬",
             _ => "决斗者卖家"
         };
 
@@ -76,6 +77,7 @@ namespace DeepSpaceTCG
         {
             if (Seller) return 0;
             if (card == null) return role==Role.Collector ? 0 : 100;
+            if (role == Role.Bankrupt) return 0;
             if (status == Status.Banned && role != Role.Collector) return 0;
             if (role == Role.Collector)
                 return status == Status.Banned ? 200 : (CardPool.Rank(card) < 2 ? 0 : 120);
@@ -103,14 +105,15 @@ namespace DeepSpaceTCG
             if ((day - 1) % 7 == 0 || rng.Next(100) < 25)
                 visits.Add(Visit.Create(Role.Merchant, pool, rng));
             int roll = rng.Next(100);
-            if (roll < 75) // 75% 总概率：买家与散卡卖家合并池，内部随机分配
+            if (roll < 75) // 75% 总概率：买家、散卡卖家与以物换物合并池，内部随机分配
             {
                 int r = rng.Next(100);
-                Role picked = r < 25 ? Role.Citizen
-                            : r < 45 ? Role.Fighter
-                            : r < 65 ? Role.Fan
-                            : r < 80 ? Role.Duelist
-                            : Role.Collector;
+                Role picked = r < 20 ? Role.Citizen
+                            : r < 38 ? Role.Fighter
+                            : r < 56 ? Role.Fan
+                            : r < 70 ? Role.Duelist
+                            : r < 88 ? Role.Collector
+                            : Role.Bankrupt;
                 visits.Add(Visit.Create(picked, pool, rng));
             }
             return new Agenda { day=day, visits=visits.ToArray(), queued=false, upperRoll=rng.Next(4)==0 };

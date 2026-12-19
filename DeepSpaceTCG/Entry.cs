@@ -7,6 +7,7 @@ namespace DeepSpaceTCG
     public sealed partial class Entry : IMod
     {
         internal const string Category = "DEEP_SPACE_TCG_CARDS";
+        internal const string RarePlusTag = "tcg_r_plus";
         private const string PriceTag = "deep_space_tcg.price";
         private const string DayTag = "deep_space_tcg.day";
         internal const string PackSkinTag = "deep_space_tcg.pack_skin";
@@ -235,6 +236,8 @@ namespace DeepSpaceTCG
             item.ModifyTag(DayTag, state => state.Enable().SetInt(day), false);
             item.ModifyTag(PremiumTag, state => state.Enable().SetInt(premium), false);
             item.ModifyTag(PriceTag, state => state.Enable().SetInt(price), false);
+            if (card != null && CardPool.Rank(card) >= 2) item.EnableTag(RarePlusTag);
+            else if (item.IsTag(RarePlusTag)) item.DisableTag(RarePlusTag);
             item.SetValue(price);
             if (card == null)
             {
