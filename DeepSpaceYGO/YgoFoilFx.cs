@@ -5,11 +5,22 @@ using static DeepSpaceYGO.CardUI;
 
 namespace DeepSpaceYGO
 {
-    // Foil craft: prefer custom UI shader from ygo_foil.bundle (Scheme A).
-    // Fallback: CPU textures + low-alpha UI layers simulating Plus-Lighter / Color-Dodge.
+    /// <summary>Pluggable foil render backend. Switch ActiveFoilBackend to swap pipelines.</summary>
+    public enum FoilBackend
+    {
+        TextureDriven = 0,
+        LegacyFallback = 1,
+        Off = 2
+    }
+
+    // Foil craft: texture-driven UI shader from ygo_foil.bundle (default).
+    // LegacyFallback: CPU uGUI overlays. Off: no foil.
     // Dynamic tilt: zoom preview & tear results only. Album list stays static.
     internal static class YgoFoilFx
     {
+        /// <summary>Single switch for foil backend — change here (or at runtime) without touching UI call sites.</summary>
+        public static FoilBackend ActiveFoilBackend = FoilBackend.TextureDriven;
+
         const int Size = 256;
         const string StaticRoot = "YgoFoilStatic";
         internal const string DynamicRoot = "YgoFoilDynamic";
@@ -18,23 +29,37 @@ namespace DeepSpaceYGO
         const string ShaderName = "DeepSpaceYGO/YgoFoilUI";
 
         // Normalized card regions (y measured from TOP of card, matching OCG layout).
-        // Name bar:  x 0.07~0.84, yTop 0.05~0.13
-        // Art window: x 0.11~0.89, yTop 0.19~0.68
         public static readonly Vector4 NameUv = new Vector4(0.07f, 0.84f, 0.05f, 0.13f);
         public static readonly Vector4 ArtUv = new Vector4(0.11f, 0.89f, 0.19f, 0.68f);
 
         // Unity UV bottom-left: xMin,yMin,xMax,yMax (matches YgoFoilUI.shader defaults).
-        // Art inset: raised yMin so foil stays inside the printed art window, not the grey frame.
-        // Measured on 680x986 OCG scans: art inner [75,172]-[605,701] → BL UV
         public static readonly Vector4 ArtRectBl = new Vector4(0.110f, 0.289f, 0.890f, 0.826f);
         public static readonly Vector4 NameRectBl = new Vector4(0.075f, 0.875f, 0.835f, 0.945f);
+        public static readonly Vector4 StampRectBl = new Vector4(0.28f, 0.12f, 0.72f, 0.30f);
 
         static Texture2D relief, secret, prismatic, sheen, dots, spotlight, rainbow;
         static AssetBundle foilBundle;
         static Shader foilShader;
         static Material foilTemplate;
+        static Texture2D stamp20Tex;
+        static Texture2D stamp25Tex;
+        static Texture2D foilCrossTex;
+        static Texture2D foilDiagTex;
+        static Texture2D foilSparkleTex;
+        static Texture2D foilGrainTex;
+        static Texture2D foilGoldTex;
+        static Texture2D foilRainbowTex;
         static bool bundleResolved;
         static bool bundleLogged;
+
+        internal static Texture2D Stamp20Tex => stamp20Tex;
+        internal static Texture2D Stamp25Tex => stamp25Tex;
+        internal static Texture2D FoilCrossTex => foilCrossTex;
+        internal static Texture2D FoilDiagTex => foilDiagTex;
+        internal static Texture2D FoilSparkleTex => foilSparkleTex;
+        internal static Texture2D FoilGrainTex => foilGrainTex;
+        internal static Texture2D FoilGoldTex => foilGoldTex;
+        internal static Texture2D FoilRainbowTex => foilRainbowTex;
 
         public static Texture2D ReliefTex => relief ??= BuildRelief();
         public static Texture2D SecretTex => secret ??= BuildSecret();
@@ -59,6 +84,8 @@ namespace DeepSpaceYGO
             try
             {
                 foilBundle = ModHelper.LoadModAssetBundle(ModId, BundleName);
+                Debug.Log("[DeepSpaceYGO][FoilDiag] LoadModAssetBundle('" + BundleName + "') => " +
+                          (foilBundle != null ? "OK" : "NULL"));
                 if (foilBundle == null)
                 {
                     LogFallback("ygo_foil.bundle missing or LoadModAssetBundle returned null; using CPU/uGUI foil.");
@@ -97,6 +124,10 @@ namespace DeepSpaceYGO
                 }
 
                 if (foilShader == null && mat != null) foilShader = mat.shader;
+                Debug.Log("[DeepSpaceYGO][FoilDiag] shader=" +
+                          (foilShader != null ? foilShader.name : "NULL") +
+                          " supported=" + (foilShader != null && foilShader.isSupported) +
+                          " mat=" + (mat != null ? mat.name : "NULL"));
                 if (foilShader == null)
                 {
                     LogFallback("ygo_foil.bundle loaded but DeepSpaceYGO/YgoFoilUI shader not found; using CPU/uGUI foil.");
@@ -105,15 +136,63 @@ namespace DeepSpaceYGO
 
                 foilTemplate = mat != null ? mat : new Material(foilShader) { name = "YgoFoilMatRuntime" };
                 foilTemplate.shader = foilShader;
-                Debug.Log("[DeepSpaceYGO] Foil AssetBundle ready (DeepSpaceYGO/YgoFoilUI).");
+
+                // Real OSS foil maps from MSE201_w_ygos10 / holo-card-studio.
+                foilCrossTex = FindBundleTex(foilBundle, "secretfoil");
+                foilDiagTex = FindBundleTex(foilBundle, "20thser")
+                    ?? FindBundleTex(foilBundle, "parallelfoil");
+                foilSparkleTex = FindBundleTex(foilBundle, "glitter");
+                foilGrainTex = FindBundleTex(foilBundle, "grain");
+                foilGoldTex = FindBundleTex(foilBundle, "goldfoil");
+                foilRainbowTex = FindBundleTex(foilBundle, "foil_rainbow_lut");
+                stamp20Tex = FindBundleTex(foilBundle, "stamp_20th");
+                stamp25Tex = FindBundleTex(foilBundle, "stamp_25th");
+                if (foilTemplate != null)
+                {
+                    if (foilCrossTex != null) foilTemplate.SetTexture("_FoilCross", foilCrossTex);
+                    if (foilDiagTex != null) foilTemplate.SetTexture("_FoilDiag", foilDiagTex);
+                    if (foilSparkleTex != null) foilTemplate.SetTexture("_FoilSparkle", foilSparkleTex);
+                    if (foilGrainTex != null) foilTemplate.SetTexture("_FoilGrain", foilGrainTex);
+                    if (foilGoldTex != null) foilTemplate.SetTexture("_FoilGold", foilGoldTex);
+                    if (foilRainbowTex != null) foilTemplate.SetTexture("_FoilRainbow", foilRainbowTex);
+                }
+                Debug.Log("[DeepSpaceYGO][FoilDiag] bundle textures cross=" + TexInfo(foilCrossTex) +
+                          " diag=" + TexInfo(foilDiagTex) +
+                          " sparkle=" + TexInfo(foilSparkleTex) +
+                          " grain=" + TexInfo(foilGrainTex) +
+                          " gold=" + TexInfo(foilGoldTex) +
+                          " rainbowLUT=" + TexInfo(foilRainbowTex) +
+                          " stamp20=" + (stamp20Tex != null) + " stamp25=" + (stamp25Tex != null));
             }
             catch (Exception ex)
             {
                 foilBundle = null;
                 foilShader = null;
                 foilTemplate = null;
+                stamp20Tex = null;
+                stamp25Tex = null;
+                foilCrossTex = foilDiagTex = foilSparkleTex = foilGrainTex = foilGoldTex = foilRainbowTex = null;
                 LogFallback("ygo_foil.bundle load failed (" + ex.Message + "); using CPU/uGUI foil.");
             }
+        }
+
+        internal static string TexInfo(Texture2D tex)
+        {
+            if (tex == null) return "NULL";
+            return tex.name + " " + tex.width + "x" + tex.height;
+        }
+
+        static Texture2D FindBundleTex(AssetBundle bundle, string nameHint)
+        {
+            if (bundle == null) return null;
+            var direct = bundle.LoadAsset<Texture2D>(nameHint);
+            if (direct != null) return direct;
+            foreach (var tex in bundle.LoadAllAssets<Texture2D>())
+            {
+                if (tex != null && tex.name.IndexOf(nameHint, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return tex;
+            }
+            return null;
         }
 
         static void LogFallback(string msg)
@@ -215,13 +294,31 @@ namespace DeepSpaceYGO
             Overlay(ambience, SheenTex, w * 0.2f, h * 0.2f, w * 0.1f, h * 0.6f, new Color(1f, 1f, 1f, 0.05f));
         }
 
-        public static YgoFoilHost AttachDynamic(Transform card, int rank, float w, float h, bool enableTilt, int finishType = 0)
+        /// <summary>Unified foil entry for zoom / tear. Prefer this over calling BuildShader/Build directly.</summary>
+        public static YgoFoilHost ApplyFoil(Transform card, int rank, float w, float h, bool enableTilt = true, int finishType = 0)
         {
             ClearChild(card, StaticRoot);
             ClearChild(card, DynamicRoot);
             if (card == null || rank < 1) return null;
 
-            if (rank >= 2 && TryGetFoilShader(out _, out _) && FindCardGraphic(card) != null)
+            if (ActiveFoilBackend == FoilBackend.Off)
+            {
+                var off = card.gameObject.GetComponent<YgoFoilHost>();
+                if (off != null) UnityEngine.Object.Destroy(off);
+                return null;
+            }
+
+            // Rank map: 0平卡 1银字 2面闪 3金闪 4浮雕(CR=1) 5银碎(HR=2) 6红碎 7金碎(GR=3)
+            Debug.Log("[DeepSpaceYGO][FoilDiag] ApplyFoil backend=" + ActiveFoilBackend +
+                      " rank=" + rank + " finishType=" + finishType + " tilt=" + enableTilt +
+                      " graphic=" + (FindCardGraphic(card) != null));
+
+            bool wantShader = ActiveFoilBackend == FoilBackend.TextureDriven
+                              && rank >= 2
+                              && TryGetFoilShader(out _, out _)
+                              && FindCardGraphic(card) != null;
+
+            if (wantShader)
             {
                 var hostGo = card.gameObject.GetComponent<YgoFoilHost>();
                 if (hostGo == null) hostGo = card.gameObject.AddComponent<YgoFoilHost>();
@@ -229,6 +326,7 @@ namespace DeepSpaceYGO
                 return hostGo;
             }
 
+            // LegacyFallback (or TextureDriven missing bundle / rank 1): CPU overlays.
             var stray = card.gameObject.GetComponent<YgoFoilHost>();
             if (stray != null) UnityEngine.Object.Destroy(stray);
 
@@ -239,6 +337,17 @@ namespace DeepSpaceYGO
             host.Build(rank, w, h, enableTilt);
             return host;
         }
+
+        /// <summary>Graphic overload — binds foil on the card that owns this UI graphic.</summary>
+        public static YgoFoilHost ApplyFoil(Graphic target, int rank, int finishType, float w, float h, bool enableTilt = true)
+        {
+            if (target == null) return null;
+            return ApplyFoil(target.transform, rank, w, h, enableTilt, finishType);
+        }
+
+        /// <summary>Legacy name — routes to ApplyFoil.</summary>
+        public static YgoFoilHost AttachDynamic(Transform card, int rank, float w, float h, bool enableTilt, int finishType = 0)
+            => ApplyFoil(card, rank, w, h, enableTilt, finishType);
 
         static void ClearChild(Transform parent, string name)
         {
@@ -389,12 +498,21 @@ namespace DeepSpaceYGO
         static readonly int IdTime = Shader.PropertyToID("_TimeParam");
         static readonly int IdArt = Shader.PropertyToID("_ArtRect");
         static readonly int IdName = Shader.PropertyToID("_NameRect");
+        static readonly int IdStamp = Shader.PropertyToID("_StampTex");
+        static readonly int IdStampEnabled = Shader.PropertyToID("_StampEnabled");
+        static readonly int IdStampRect = Shader.PropertyToID("_StampRect");
+        static readonly int IdFoilCross = Shader.PropertyToID("_FoilCross");
+        static readonly int IdFoilDiag = Shader.PropertyToID("_FoilDiag");
+        static readonly int IdFoilSparkle = Shader.PropertyToID("_FoilSparkle");
+        static readonly int IdFoilGrain = Shader.PropertyToID("_FoilGrain");
+        static readonly int IdFoilGold = Shader.PropertyToID("_FoilGold");
+        static readonly int IdFoilRainbow = Shader.PropertyToID("_FoilRainbow");
 
         int rank;
         int finishType;
         float width, height;
         bool tiltEnabled;
-        float age, hover, sheenClock, tiltX, tiltY;
+        float age, hover, tiltX, tiltY;
         RectTransform root;
         Rect artRect, nameRect;
         RawImage grain, rainbow, spot, titleSheen, ambience, artSheen, foil, vignette;
@@ -418,7 +536,7 @@ namespace DeepSpaceYGO
             secretLayout = rank == 6 || rank == 7;
             shaderMode = false;
 
-            if (!YgoFoilFx.TryGetFoilShader(out _, out var template))
+            if (!YgoFoilFx.TryGetFoilShader(out var shader, out var template))
             {
                 Build(cardRank, w, h, enableTilt);
                 return;
@@ -433,21 +551,107 @@ namespace DeepSpaceYGO
 
             try
             {
-                foilMat = new Material(template) { name = "YgoFoilUI#" + cardRank + "f" + finish };
-                foilMat.SetFloat(IdRank, cardRank);
-                foilMat.SetFloat(IdFinish, finish);
-                foilMat.SetVector(IdTilt, Vector4.zero);
-                foilMat.SetFloat(IdTime, 0f);
-                foilMat.SetVector(IdArt, YgoFoilFx.ArtRectBl);
-                foilMat.SetVector(IdName, YgoFoilFx.NameRectBl);
+                // Build from the loaded shader (not only the AB material) so props stick on UI.
+                foilMat = new Material(shader != null ? shader : template.shader)
+                {
+                    name = "YgoFoilUI#" + cardRank + "f" + finish
+                };
+                if (template != null && foilMat.shader == template.shader)
+                    foilMat.CopyPropertiesFromMaterial(template);
+
+                PushFoilProps(foilMat, cardRank, finish, 0f, 0f, 0f);
                 targetGraphic.material = foilMat;
+
+                var canvas = targetGraphic.canvas;
+                if (canvas != null)
+                {
+                    // worldPosition uses TEXCOORD1 in YgoFoilUI — required for UI clip + custom data.
+                    canvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
+                }
+
+                targetGraphic.SetMaterialDirty();
+                targetGraphic.SetVerticesDirty();
+                // Unity UI often renders a stencil copy; write props to that instance too.
+                var drawMat = targetGraphic.materialForRendering;
+                PushFoilProps(drawMat, cardRank, finish, 0f, 0f, 0f);
+
+                float pushedRank = foilMat.GetFloat(IdRank);
+                float pushedFinish = foilMat.GetFloat(IdFinish);
+                float drawRank = drawMat != null ? drawMat.GetFloat(IdRank) : -1f;
+                float drawFinish = drawMat != null ? drawMat.GetFloat(IdFinish) : -1f;
+                var tCross = foilMat.GetTexture(IdFoilCross) as Texture2D;
+                var tDiag = foilMat.GetTexture(IdFoilDiag) as Texture2D;
+                var tSpark = foilMat.GetTexture(IdFoilSparkle) as Texture2D;
+                var tGrain = foilMat.GetTexture(IdFoilGrain) as Texture2D;
+                var tGold = foilMat.GetTexture(IdFoilGold) as Texture2D;
+                var tLut = foilMat.GetTexture(IdFoilRainbow) as Texture2D;
+                Debug.Log("[DeepSpaceYGO][FoilDiag] BuildShader preview rank=" + cardRank +
+                          " finishType=" + finish +
+                          " shader.name=" + (foilMat.shader != null ? foilMat.shader.name : "NULL") +
+                          " matNull=" + (foilMat == null) +
+                          " foilMat._Rank=" + pushedRank + " foilMat._FinishType=" + pushedFinish +
+                          " drawMatNull=" + (drawMat == null) +
+                          " draw._Rank=" + drawRank + " draw._FinishType=" + drawFinish +
+                          " _FoilCross=" + YgoFoilFx.TexInfo(tCross) +
+                          " _FoilDiag=" + YgoFoilFx.TexInfo(tDiag) +
+                          " _FoilSparkle=" + YgoFoilFx.TexInfo(tSpark) +
+                          " _FoilGrain=" + YgoFoilFx.TexInfo(tGrain) +
+                          " _FoilGold=" + YgoFoilFx.TexInfo(tGold) +
+                          " _FoilRainbow=" + YgoFoilFx.TexInfo(tLut));
+
+                if (foilMat.shader == null || !foilMat.shader.isSupported)
+                {
+                    Debug.LogWarning("[DeepSpaceYGO] YgoFoilUI shader unsupported; CPU fallback. rank=" + cardRank);
+                    RestoreGraphicMaterial();
+                    Build(cardRank, w, h, enableTilt);
+                    return;
+                }
+
                 shaderMode = true;
+                // TextureDriven: shader only — no CPU overlay patches on top.
+                Debug.Log("[DeepSpaceYGO] Foil shader on graphic rank=" + cardRank +
+                          " finish=" + finish + " shader=" + foilMat.shader.name +
+                          " backend=" + YgoFoilFx.ActiveFoilBackend);
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("[DeepSpaceYGO] Foil material apply failed (" + ex.Message + "); CPU fallback.");
                 RestoreGraphicMaterial();
                 Build(cardRank, w, h, enableTilt);
+            }
+        }
+
+        void PushFoilProps(Material mat, int cardRank, int finish, float time, float tx, float ty)
+        {
+            if (mat == null) return;
+            mat.SetFloat(IdRank, cardRank);
+            mat.SetFloat(IdFinish, finish);
+            mat.SetVector(IdTilt, new Vector4(tx, ty, 0f, 0f));
+            mat.SetFloat(IdTime, time);
+            mat.SetVector(IdArt, YgoFoilFx.ArtRectBl);
+            mat.SetVector(IdName, YgoFoilFx.NameRectBl);
+            mat.SetVector(IdStampRect, YgoFoilFx.StampRectBl);
+
+            // Force-bind real OSS foil textures every frame (UI material copies can drop them).
+            if (YgoFoilFx.FoilCrossTex != null) mat.SetTexture(IdFoilCross, YgoFoilFx.FoilCrossTex);
+            if (YgoFoilFx.FoilDiagTex != null) mat.SetTexture(IdFoilDiag, YgoFoilFx.FoilDiagTex);
+            if (YgoFoilFx.FoilSparkleTex != null) mat.SetTexture(IdFoilSparkle, YgoFoilFx.FoilSparkleTex);
+            if (YgoFoilFx.FoilGrainTex != null) mat.SetTexture(IdFoilGrain, YgoFoilFx.FoilGrainTex);
+            if (YgoFoilFx.FoilGoldTex != null) mat.SetTexture(IdFoilGold, YgoFoilFx.FoilGoldTex);
+            if (YgoFoilFx.FoilRainbowTex != null) mat.SetTexture(IdFoilRainbow, YgoFoilFx.FoilRainbowTex);
+
+            // Stamp ONLY when a real transparent PNG was packed into the bundle. Never SDF-fake.
+            Texture2D stamp = null;
+            if (cardRank == 6) stamp = YgoFoilFx.Stamp20Tex;
+            else if (cardRank >= 7) stamp = YgoFoilFx.Stamp25Tex;
+            if (stamp != null)
+            {
+                mat.SetTexture(IdStamp, stamp);
+                mat.SetFloat(IdStampEnabled, 1f);
+            }
+            else
+            {
+                mat.SetFloat(IdStampEnabled, 0f);
             }
         }
 
@@ -598,7 +802,8 @@ namespace DeepSpaceYGO
                 return;
             }
 
-            float breath = 0.5f + 0.5f * Mathf.Sin(age * (secretLayout ? 2.8f : 2.2f));
+            // Legacy CPU path: tilt/hover only — no time-driven left→right auto sweep.
+            float breath = 0.55f + 0.25f * hover;
             Vector2 shift = new Vector2(-tiltX, -tiltY) * (10f + 8f * hover);
 
             if (secretLayout)
@@ -616,9 +821,7 @@ namespace DeepSpaceYGO
                 foil.color = c;
                 foil.rectTransform.anchoredPosition = new Vector2(2, 2) + shift * 0.35f;
             }
-            bool autoSweep = hover < 0.15f && rank >= 3;
-            if (autoSweep) sheenClock += dt;
-            float sweep = autoSweep ? Mathf.Repeat(sheenClock / 3f, 1f) : (0.35f + 0.3f * tiltX);
+            float sweep = 0.35f + 0.3f * tiltX; // pointer angle only
             if (artSheen != null)
             {
                 float bandW = width * 0.11f;
@@ -630,9 +833,8 @@ namespace DeepSpaceYGO
             }
             if (titleSheen != null)
             {
-                float phase = Mathf.Repeat(age * 0.32f, 1f);
                 titleSheen.rectTransform.anchoredPosition =
-                    new Vector2(nameRect.x + nameRect.width * phase * 0.2f, nameRect.y) + shift * 0.15f;
+                    new Vector2(nameRect.x + nameRect.width * (0.35f + 0.15f * tiltX) * 0.2f, nameRect.y) + shift * 0.15f;
             }
             if (vignette != null)
             {
@@ -651,12 +853,9 @@ namespace DeepSpaceYGO
                 grain.color = red
                     ? new Color(1f, 0.68f + 0.08f * breath, 0.74f, 0.10f + 0.05f * breath)
                     : new Color(1f, 0.90f + 0.05f * breath, 0.50f, 0.10f + 0.05f * breath);
-                // Parallax opposite to tilt; UV crawl for living foil.
                 grain.rectTransform.anchoredPosition = shift * 0.55f;
-                grain.uvRect = new Rect(
-                    age * 0.02f + tiltX * 0.05f,
-                    age * 0.015f - tiltY * 0.05f,
-                    1.35f, 1.35f);
+                // Tilt parallax only — no age UV crawl (was auto-scrolling foil).
+                grain.uvRect = new Rect(tiltX * 0.05f, -tiltY * 0.05f, 1.35f, 1.35f);
             }
             if (rainbow != null)
             {
@@ -664,12 +863,11 @@ namespace DeepSpaceYGO
                     ? new Color(1f, 0.5f, 0.58f, 0.045f + 0.03f * hover)
                     : new Color(1f, 0.85f, 0.40f, 0.045f + 0.03f * hover);
                 rainbow.rectTransform.anchoredPosition = -shift * 0.85f;
-                rainbow.uvRect = new Rect(-tiltX * 0.08f + age * 0.01f, tiltY * 0.08f, 1.2f, 1.2f);
+                rainbow.uvRect = new Rect(-tiltX * 0.08f, tiltY * 0.08f, 1.2f, 1.2f);
             }
             if (spot != null)
             {
                 float spotSize = Mathf.Min(artRect.width, artRect.height) * 0.85f;
-                // Follow pointer inside art mask (local coords of ArtMask).
                 float cx = artRect.width * (0.5f + tiltX * 0.35f) - spotSize * 0.5f;
                 float cy = artRect.height * (0.5f + tiltY * 0.35f) - spotSize * 0.5f;
                 spot.rectTransform.anchoredPosition = new Vector2(cx, cy);
@@ -680,19 +878,18 @@ namespace DeepSpaceYGO
             }
             if (titleSheen != null)
             {
-                float phase = Mathf.Repeat(age * 0.38f + tiltX * 0.15f, 1f);
+                float phase = 0.4f + tiltX * 0.25f;
                 float bandW = nameRect.width * 0.28f;
                 titleSheen.rectTransform.anchoredPosition =
                     new Vector2(-bandW * 0.2f + (nameRect.width + bandW) * phase, nameRect.height * 0.1f);
                 var tc = titleSheen.color;
-                tc.a = 0.12f + 0.10f * Mathf.Sin(age * 2.6f) + 0.06f * hover;
+                tc.a = 0.12f + 0.08f * hover;
                 titleSheen.color = tc;
             }
             if (ambience != null)
             {
-                bool autoSweep = hover < 0.2f;
-                if (autoSweep) sheenClock += Time.unscaledDeltaTime;
-                float sweep = autoSweep ? Mathf.Repeat(sheenClock / 3.2f, 1f) : 0.4f + tiltX * 0.25f;
+                // Was autoSweep sheenClock L→R; now tilt-only band position.
+                float sweep = 0.4f + tiltX * 0.25f;
                 float bandW = width * 0.12f;
                 ambience.rectTransform.anchoredPosition =
                     new Vector2(-bandW + (width + bandW * 2f) * sweep + shift.x * 0.2f, height * 0.18f);
@@ -714,13 +911,22 @@ namespace DeepSpaceYGO
 
         void UpdateShaderUniforms()
         {
-            if (foilMat == null) return;
-            foilMat.SetFloat(IdRank, rank);
-            foilMat.SetFloat(IdFinish, finishType);
-            foilMat.SetVector(IdTilt, new Vector4(tiltX, tiltY, 0f, 0f));
-            foilMat.SetFloat(IdTime, age);
-            foilMat.SetVector(IdArt, YgoFoilFx.ArtRectBl);
-            foilMat.SetVector(IdName, YgoFoilFx.NameRectBl);
+            if (foilMat == null || targetGraphic == null) return;
+
+            // Re-bind if UI stripped our custom material back to UI/Default.
+            var bound = targetGraphic.material;
+            if (bound == null || bound.shader == null ||
+                bound.shader.name.IndexOf("YgoFoil", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                targetGraphic.material = foilMat;
+                targetGraphic.SetMaterialDirty();
+            }
+
+            // time=0: shader foil is tilt-driven only (no auto L→R sweep).
+            PushFoilProps(foilMat, rank, finishType, 0f, tiltX, tiltY);
+            var draw = targetGraphic.materialForRendering;
+            if (draw != null && draw != foilMat)
+                PushFoilProps(draw, rank, finishType, 0f, tiltX, tiltY);
         }
 
         void RestoreGraphicMaterial()

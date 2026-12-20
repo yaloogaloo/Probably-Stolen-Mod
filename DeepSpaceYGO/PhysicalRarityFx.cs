@@ -69,15 +69,12 @@ namespace DeepSpaceYGO
                 a.a = (idx >= 6 ? 0.24f : 0.14f) + 0.08f * Mathf.Sin(3.6f * age);
                 aura.color = a;
             }
+            // Former L→R holographic glint band (age * 0.42f phase across card) disabled —
+            // physical bag cards must not show time-driven sweeps; zoom uses TextureDriven foil.
             if (glint != null)
             {
-                float w = Mathf.Max(20f, hostRt.rect.width);
-                float h = Mathf.Max(30f, hostRt.rect.height);
-                glint.rectTransform.sizeDelta = new Vector2(w * 0.22f, h * 1.45f);
-                c.a = 0.07f + 0.03f * idx;
-                glint.color = c;
-                float phase = (age * 0.42f + (GetInstanceID() & 7) * 0.13f) % 1f;
-                glint.rectTransform.anchoredPosition = new Vector2(-w * 0.9f + w * 1.8f * phase, 0f);
+                glint.color = Color.clear;
+                glint.enabled = false;
             }
         }
     }

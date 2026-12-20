@@ -1,0 +1,12 @@
+﻿starfoil.png|421x614|670182|https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/starfoil.png|星闪/星箔
+mosaicfoil.png|421x614|693492|https://github.com/amarillonmc/MSE201_w_ygos10/.../mosaicfoil.png|马赛克碎闪
+ghostfoil.png|544x544|138713|https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/.../ghostfoil.png|幽灵稀有箔
+ygojpoverlay.png|421x614|51724|https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/.../ygojpoverlay.png|日版碎闪叠加
+ygojp2overlay.png|421x614|26110|https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/.../ygojp2overlay.png|日版碎闪叠加2
+superfoil.png|269x261|52652|https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/.../superfoil.png|面闪箔膜
+secretfoil.png|487x487|786625|https://github.com/amarillonmc/MSE201_w_ygos10/.../secretfoil.png|斜向碎闪底膜
+secretfoil2.png|269x261|230128|https://github.com/amarillonmc/MSE201_w_ygos10/.../secretfoil2.png|斜向碎闪变体
+parallelfoil.png|421x614|568513|https://github.com/amarillonmc/MSE201_w_ygos10/.../parallelfoil.png|平行闪
+ultimatefoil.png|500x500|453815|https://github.com/amarillonmc/MSE201_w_ygos10/.../ultimatefoil.png|浮雕相关箔
+ultrafoil.png|320x320|116487|https://github.com/amarillonmc/MSE201_w_ygos10/.../ultrafoil.png|金闪相关箔
+20thser.png|421x614|257273|https://github.com/amarillonmc/MSE201_w_ygos10/.../20thser.png|20th红碎箔(非钢印)

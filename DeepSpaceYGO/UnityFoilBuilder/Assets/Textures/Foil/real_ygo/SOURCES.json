@@ -1,0 +1,72 @@
+[
+    {
+        "file":  "starfoil.png",
+        "size":  "421x614",
+        "bytes":  670182,
+        "url":  "https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/starfoil.png",
+        "use":  "星闪/星箔叠加"
+    },
+    {
+        "file":  "mosaicfoil.png",
+        "size":  "421x614",
+        "bytes":  693492,
+        "url":  "https://ghproxy.net/https://raw.githubusercontent.com/amarillonmc/MSE201_w_ygos10/master/data/yugioh-series10.mse-style/customfoils/mosaicfoil.png",
+        "use":  "马赛克碎闪"
+    },
+    {
+        "file":  "ghostfoil.png",
+        "size":  "544x544",
+        "bytes":  138713,
+        "url":  "https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/ghostfoil.png",
+        "use":  "幽灵稀有箔膜"
+    },
+    {
+        "file":  "ygojpoverlay.png",
+        "size":  "421x614",
+        "bytes":  51724,
+        "url":  "https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/ygojpoverlay.png",
+        "use":  "日版碎闪叠加层"
+    },
+    {
+        "file":  "ygojp2overlay.png",
+        "size":  "421x614",
+        "bytes":  26110,
+        "url":  "https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/ygojp2overlay.png",
+        "use":  "日版碎闪叠加层2"
+    },
+    {
+        "file":  "superfoil.png",
+        "size":  "269x261",
+        "bytes":  52652,
+        "url":  "https://cdn.jsdelivr.net/gh/amarillonmc/MSE201_w_ygos10@master/data/yugioh-series10.mse-style/customfoils/superfoil.png",
+        "use":  "面闪箔膜"
+    },
+    {
+        "file":  "secretfoil.png",
+        "size":  "487x487",
+        "bytes":  786625,
+        "url":  "https://github.com/amarillonmc/MSE201_w_ygos10/.../secretfoil.png",
+        "use":  "斜向碎闪底膜(已知偏小)"
+    },
+    {
+        "file":  "parallelfoil.png",
+        "size":  "421x614",
+        "bytes":  568513,
+        "url":  "https://github.com/amarillonmc/MSE201_w_ygos10/.../parallelfoil.png",
+        "use":  "平行闪箔膜"
+    },
+    {
+        "file":  "glitter.png",
+        "size":  "630x540",
+        "bytes":  113310,
+        "url":  "https://github.com/BIAsia/holo-card-studio/blob/main/assets/glitter.png",
+        "use":  "碎钻颗粒(仅辅材)"
+    },
+    {
+        "file":  "grain.png",
+        "size":  "500x500",
+        "bytes":  277064,
+        "url":  "https://github.com/BIAsia/holo-card-studio/blob/main/assets/grain.webp",
+        "use":  "载体噪点(仅辅材)"
+    }
+]

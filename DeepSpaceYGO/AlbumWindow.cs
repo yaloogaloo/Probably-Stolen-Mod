@@ -415,21 +415,17 @@ namespace DeepSpaceYGO
                 zoomOverlay.Text(cardRect, card.Name, 16, 20, targetW - 32, targetH - 40, 22, White, TextAlignmentOptions.Center, true);
             }
 
-            var mask = Node(cardRect, 0, 0, targetW, targetH);
-            mask.gameObject.AddComponent<RectMask2D>();
-            var glint = Box(mask, -targetW * 0.6f, -targetH * 0.15f, targetW * 0.14f, targetH * 1.3f, Color.clear);
-            glint.rectTransform.localEulerAngles = new Vector3(0, 0, -17);
-
+            // No time-driven diagonal glint band — foil craft is YgoFoilFx / shader + tilt only.
             var fx = cardRect.gameObject.AddComponent<CardZoomFx>();
             fx.Aura = aura;
-            fx.Glint = glint;
+            fx.Glint = null;
             fx.CardWidth = targetW;
             fx.CardHeight = targetH;
             fx.Rank = rank;
             fx.OnEscape = ClosePreview;
             if(rank>=2) fx.Illuminate(art.Glow());
             // Full craft foil + hover tilt only on zoom preview.
-            YgoFoilFx.AttachDynamic(cardRect, rank, targetW, targetH, enableTilt: true, (int)card.ActiveFinish);
+            YgoFoilFx.ApplyFoil(cardRect, rank, targetW, targetH, enableTilt: true, finishType: (int)card.ActiveFinish);
         }
     }
 
@@ -559,7 +555,7 @@ namespace DeepSpaceYGO
                 OnEscape?.Invoke();
                 return;
             }
-            if (Rank < 2 || Glint == null) return;
+            if (Rank < 2) return;
             age += Time.unscaledDeltaTime;
             int idx = Math.Max(0, Math.Min(Lights.Length - 1, Rank));
             Color c = idx == 6 ? Color.HSVToRGB((age * 0.35f) % 1f, 0.72f, 1f) : Lights[idx];
@@ -570,10 +566,13 @@ namespace DeepSpaceYGO
                 a.a = 0.22f + 0.12f * Mathf.Sin(4f * age);
                 Aura.color = a;
             }
-            c.a = (idx==5 || idx==6 ? .15f : idx==7 ? .10f : .04f)*(sparks==null?.50f:1);
-            Glint.color = c;
-            float span = CardWidth * 2.2f;
-            Glint.rectTransform.anchoredPosition = new Vector2(-CardWidth * 0.55f + span * ((age * (idx==7?.22f:.38f)) % 1f), -CardHeight * 0.5f);
+            // Former L→R auto-sweep lived here (Glint.anchoredPosition += age * span).
+            // Glint is no longer created; foil highlights come from TextureDriven shader + tilt.
+            if (Glint != null)
+            {
+                Glint.color = Color.clear;
+                Glint.enabled = false;
+            }
         }
     }
 }

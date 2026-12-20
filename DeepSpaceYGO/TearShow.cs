@@ -504,7 +504,7 @@ namespace DeepSpaceYGO
                     var face=rims[i]=ui.Face(slot,c,0,0,1);
                     Click(face,()=>owner.ShowCardZoom(c));
                     // Dynamic foil on tear results; slot already owns hover tilt.
-                    YgoFoilFx.AttachDynamic(face.transform, CardPool.Rank(c), 140, 202, enableTilt: false, (int)c.ActiveFinish);
+                    YgoFoilFx.ApplyFoil(face.transform, CardPool.Rank(c), 140, 202, enableTilt: false, finishType: (int)c.ActiveFinish);
                     if(CardPool.Rank(c)==6)
                     {
                         for(int k=0;k<8;k++)
@@ -631,9 +631,8 @@ namespace DeepSpaceYGO
                         tint.a=.45f+.5f*pulse;
                         edges[i,k].color=tint;
                     }
-                c.a=rank<5?.08f:.26f;
-                glints[i].color=c;
-                glints[i].rectTransform.anchoredPosition=new Vector2(-65+300*((finish*.64f+i*.16f)%1),-99);
+                // Former diagonal glint band swept via finish/age — disabled (foil via ApplyFoil/shader).
+                if(glints[i]!=null) { glints[i].color=Color.clear; glints[i].enabled=false; }
             }
 
             public void Tick(float dt)
@@ -668,9 +667,9 @@ namespace DeepSpaceYGO
                         packHover=Tilt(grip,!seal.AutoPull,packHover,dt);
                         grip.localScale=Vector3.one*Mathf.SmoothStep(.28f,1+.05f*packHover,age/.32f);
                     }
-                    foil.anchoredPosition=new Vector2(-130+490*Mathf.Clamp01((age%3.8f)/.78f),-H/2);
+                    // Pack-face foil strip used to auto-sweep L→R via (age%3.8f)/.78f — disabled.
+                    if(foil.parent.gameObject.activeSelf) foil.parent.gameObject.SetActive(false);
                     bool idle=seal.Progress==0 && !seal.AutoPull;
-                    if(foil.parent.gameObject.activeSelf!=idle) foil.parent.gameObject.SetActive(idle);
                     arrow.anchoredPosition=new Vector2(W*seal.Progress+(idle && !pressing ? 5*Mathf.Sin(age*5) : 0),-10);
                     for(int i=0;i<12;i++)
                     {

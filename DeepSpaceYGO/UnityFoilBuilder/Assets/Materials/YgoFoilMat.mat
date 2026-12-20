@@ -20,7 +20,35 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _FoilCross:
+        m_Texture: {fileID: 2800000, guid: 435498a273bbf2c419a6fc2a8a80e30f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilDiag:
+        m_Texture: {fileID: 2800000, guid: 814437879df49a042af0c979c4be50be, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilGold:
+        m_Texture: {fileID: 2800000, guid: ddba349ee3a6172499a234a43bcd53d7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilGrain:
+        m_Texture: {fileID: 2800000, guid: 47442f33bf34e4545bb991992f2e60b8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilRainbow:
+        m_Texture: {fileID: 2800000, guid: 9c64798ac1a1eb64fbd2c59ad0688faf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilSparkle:
+        m_Texture: {fileID: 2800000, guid: 3faf10679ea8b334d9d6cbad3dce419a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StampTex:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
@@ -29,6 +57,7 @@ Material:
     - _ColorMask: 15
     - _FinishType: 0
     - _Rank: 6
+    - _StampEnabled: 0
     - _Stencil: 0
     - _StencilComp: 8
     - _StencilOp: 0
@@ -40,5 +69,6 @@ Material:
     - _ArtRect: {r: 0.11, g: 0.289, b: 0.89, a: 0.826}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _NameRect: {r: 0.075, g: 0.875, b: 0.835, a: 0.945}
+    - _StampRect: {r: 0.28, g: 0.12, b: 0.72, a: 0.3}
     - _Tilt: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
