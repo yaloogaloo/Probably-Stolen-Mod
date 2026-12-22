@@ -40,6 +40,8 @@ validation/
 .env.*
 !.env.example
 steam_appid.txt
+workshop.id
+/DeepSpaceTCG_Expansion.workshop.vdf
 
 # OS and temporary files
 Thumbs.db
