@@ -54,7 +54,10 @@ namespace DeepSpaceTCG
             LocalizationManager.Load(locale == null ? "en" : locale.Identifier.Code,
                 path=>ModHelper.ReadModFileText(id,path), s=>log.Log(s), s=>log.Warning(s));
             foreach (var dlc in expansions.Values)
+            {
                 LocalizationManager.MergeExpansion(dlc, s => log.Warning(s));
+                LocalizationManager.MergeExpansionNpcs(dlc, s => log.Warning(s));
+            }
             if (pool == null || !PlayerStore.HasInstance || EmporiumEntry.Instance == null) return;
             // A locale change must not reroll market prices or alter canonical names.
             foreach (var item in MarketItems(EmporiumEntry.Instance))

@@ -104,27 +104,26 @@ def _sobel(gray: np.ndarray) -> np.ndarray:
 
 
 def _clahe_lite(gray: np.ndarray, tiles: int = 8, clip: float = 0.02) -> np.ndarray:
+    # Interpolate the local tone curves *before* Sobel. Hard 8x8 tile writes
+    # leave rectangular contrast edges that become foil relief seams.
     h, w = gray.shape
-    th, tw = max(h // tiles, 1), max(w // tiles, 1)
-    out = np.zeros_like(gray)
-    weight = np.zeros_like(gray)
-    for ty in range(tiles):
-        for tx in range(tiles):
-            y0, y1 = ty * th, h if ty == tiles - 1 else (ty + 1) * th
-            x0, x1 = tx * tw, w if tx == tiles - 1 else (tx + 1) * tw
-            tile = gray[y0:y1, x0:x1]
-            lo, hi = np.percentile(tile, 100 * clip), np.percentile(tile, 100 * (1 - clip))
-            stretched = np.clip((tile - lo) / max(hi - lo, 1e-6), 0, 1)
-            out[y0:y1, x0:x1] += stretched
-            weight[y0:y1, x0:x1] += 1.0
-    out /= np.maximum(weight, 1e-6)
-    return (
-        np.asarray(
-            Image.fromarray((out * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)),
-            dtype=np.float32,
-        )
-        / 255.0
-    )
+    low = np.empty((tiles, tiles), dtype=np.float32)
+    high = np.empty_like(low)
+    for y in range(tiles):
+        for x in range(tiles):
+            tile = gray[y * h // tiles:(y + 1) * h // tiles, x * w // tiles:(x + 1) * w // tiles]
+            low[y, x], high[y, x] = np.percentile(tile, [100 * clip, 100 * (1 - clip)])
+
+    def field(values: np.ndarray) -> np.ndarray:
+        return np.asarray(Image.fromarray(values).resize((w, h), Image.Resampling.BILINEAR))
+
+    lo, hi = field(low), field(high)
+    # Limit gain on near-flat ink so halftone noise cannot dominate the relief.
+    span = np.maximum(hi - lo, 0.18)
+    center = (lo + hi) * 0.5
+    tone = np.clip(0.5 + (gray - center) / span, 0, 1)
+    blurred = Image.fromarray((tone * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+    return np.asarray(blurred, dtype=np.float32) / 255.0
 
 
 def _luma(rgb: Image.Image) -> np.ndarray:

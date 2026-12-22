@@ -3,8 +3,8 @@
   <ID>deep_space_tcg</ID>
   <Name>Deep Space TCG</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.6.69</ModVersion>
-  <Description>Deep Space TCG v0.6.69 — Zero-coupling expansion architecture (packs.json + dynamic MergeExpansionCards/UI with lang->en->zh-CN->pack_meta fallback, scrubbed legacy expansion i18n from base mod).</Description>
+  <ModVersion>0.6.70</ModVersion>
+  <Description>Deep Space TCG v0.6.70 — packs.json expansion collections, dynamic card/UI/NPC favorite merge, and repaired high-rarity foil masks.</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
   <Dependencies />

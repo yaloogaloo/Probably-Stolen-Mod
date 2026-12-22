@@ -113,6 +113,39 @@ namespace DeepSpaceTCG
             if (expansion?.Read == null || !Expansion.Token(expansion.Id)) return;
             MergeExpansionSection("cards", expansion, warn);
             MergeExpansionSection("ui", expansion, warn);
+            MergeExpansionNpcs(expansion, warn);
+        }
+
+        internal static void MergeExpansionNpcs(Expansion expansion, Action<string> warn)
+        {
+            if (expansion?.Read == null || !Expansion.Token(expansion.Id)) return;
+            if (!text.TryGetValue("npcs", out var db) || db == null) return;
+            // Keep every key already supplied by the base mod; expansion may only add favorite.* names.
+            var locked = new HashSet<string>(db.Keys, StringComparer.Ordinal);
+            string lang=string.IsNullOrEmpty(Language)?"en":Language;
+            void Add(string locale)
+            {
+                string path=$"Data/i18n/{locale}/npcs.json";
+                try
+                {
+                    string json=expansion.Read(path);
+                    if(string.IsNullOrWhiteSpace(json)) return;
+                    var values=JsonConvert.DeserializeObject<Dictionary<string,string>>(json);
+                    if(values==null) return;
+                    foreach(var pair in values)
+                    {
+                        if(string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) continue;
+                        if(!pair.Key.StartsWith("favorite.", StringComparison.Ordinal)) continue;
+                        if(pair.Key=="favorite.fallback" || locked.Contains(pair.Key)) continue;
+                        db[pair.Key]=pair.Value;
+                    }
+                }
+                catch(Exception e){ warn?.Invoke(expansion.Id+": "+path+" "+e.Message); }
+            }
+            // Fallback priority: active lang -> en -> zh-CN
+            Add("zh-CN");
+            Add("en");
+            if(lang!="en") Add(lang);
         }
 
         static void MergeExpansionSection(string section, Expansion expansion, Action<string> warn)

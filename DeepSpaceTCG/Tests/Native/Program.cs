@@ -47,9 +47,29 @@ if(args.Contains("--startup"))
     foreach(var lang in new[]{"en","es","zh-CN"})
     {
         LocalizationManager.Load(lang,Read,Console.WriteLine,warnings.Add);
-        foreach(var dlc in packs) LocalizationManager.MergeExpansion(dlc,warnings.Add);
+        foreach(var dlc in packs)
+        {
+            LocalizationManager.MergeExpansion(dlc,warnings.Add);
+            LocalizationManager.MergeExpansionNpcs(dlc,warnings.Add);
+        }
         foreach(var c in cards.Cards)
             if(string.IsNullOrWhiteSpace(LocalizationManager.Get("cards",c.Id,null))) throw new Exception(lang+" "+c.Id);
+        if(lang!="zh-CN")
+        {
+            string favoriteFallback=L.Npc("favorite.fallback");
+            var families=cards.Cards.Where(c=>(c.Rarity=="C" && !c.Name.StartsWith("陈旧的") && !c.Name.StartsWith("陳舊的")) ||
+                c.Rarity=="RR" || c.Rarity=="AR" || c.Name.EndsWith("ex",StringComparison.OrdinalIgnoreCase))
+                .Select(c=>Visit.Family(c.Name)).Where(n=>n.Length>0).Distinct().ToArray();
+            foreach(var family in families)
+            {
+                string localized=L.Npc("favorite."+family);
+                if(string.IsNullOrWhiteSpace(localized) || localized==favoriteFallback)
+                    throw new Exception(lang+" favorite "+family);
+            }
+            int expected=packs.Count==0?146: families.Length;
+            if(packs.Count==0 && families.Length!=146) throw new Exception("base favorite families "+families.Length);
+            Console.WriteLine($"PASS {lang} favorite families {families.Length}/{expected}");
+        }
     }
     if(warnings.Count!=0) throw new Exception(string.Join(",",warnings));
     var name=cards.Find("dstcg_001").DisplayName;

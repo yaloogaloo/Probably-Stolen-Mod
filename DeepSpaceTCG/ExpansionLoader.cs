@@ -57,6 +57,7 @@ namespace DeepSpaceTCG
                     loadedIds.Add(source);
                     PtcgFoil.RegisterMaskReader(e.Id, maskReader);
                     LocalizationManager.MergeExpansion(e, s => log.Warning(s));
+                    LocalizationManager.MergeExpansionNpcs(e, s => log.Warning(s));
                     log.Log($"TCG expansion {source} [{origin}]: {e.Pool.Count} cards");
                 }
                 catch (Exception ex) { log.Warning($"TCG expansion {source} [{origin}] skipped: {ex.Message}"); }
