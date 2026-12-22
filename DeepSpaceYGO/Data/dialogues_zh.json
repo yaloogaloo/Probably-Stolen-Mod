@@ -7,6 +7,7 @@
   "buyer_fighter": "我预算是 {budget}。有什么好卡吗？如果是冠军卡我愿意多加钱哦",
   "buyer_fan": "你这里有「{favorite}」吗？只要是它的卡，我愿意加钱。其他卡也可以看看，我预算是 {budget}。",
   "buyer_collector": "我只收集银字及以上的稀有卡，如果你这里有禁卡我也愿意高价收。",
+  "buyer_specialist": "我有{budget}预算，我只买{category}卡",
   "weekly_merchant_here": "商人的货舱已到港，今天进店可无限补货。",
   "weekly_merchant_away": "今日没有卡包专船靠港，周一固定补货。",
   "mentor_ygo_1": "最近这个叫游戏王的卡牌游戏在空间站火了，也不懂为什么这些纸做的小卡片能卖那么多钱。",

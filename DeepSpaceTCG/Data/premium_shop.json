@@ -1,0 +1,15 @@
+{
+  "tokenCreditValue": 5000,
+  "favorCost": 500,
+  "serviceCost": 500,
+  "serviceCooldown": 3,
+  "stockPerVisit": 5,
+  "items": [
+    {
+      "itemId": "deep_space_tcg.premium_booster",
+      "tokenCost": 1,
+      "quantity": 1,
+      "nameKey": "Entry.premiumPack"
+    }
+  ]
+}

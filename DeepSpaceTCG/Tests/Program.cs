@@ -2,10 +2,83 @@ using DeepSpaceTCG;
 using System.Xml.Linq;
 
 var package = Path.Combine("package", "deep_space_tcg");
+if(args.Contains("--dlc"))
+{
+    string dlcCards=Read("cards"), dlcSlots=Read("slots");
+    var baseline=new CardPool(dlcCards,dlcSlots);
+
+    var merged=new CardPool(dlcCards,dlcSlots);
+    var template="docs/DeepSpaceTCG_Expansion_Template/";
+    var meta=File.ReadAllText(template+"pack_meta.json");
+    var warnings=new List<string>();
+    Check(Expansion.Parse("sample_series",meta,_=>throw new Exception(),null,dlcSlots,merged,warnings.Add)==null,"disabled DLC");
+    meta=meta.Replace("false","true");
+    var dlcRows=CardPool.Grades.Select((g,i)=>new {id="sample_series.c"+i,name="Test"+i,type="fire",rarity=g,
+        base_price=123,weight=10,texture_path="Textures/cards/c"+i+".png",description=""}).ToArray();
+    var csv=File.ReadAllText(template+"Data/cards.csv").TrimEnd()+"\n"+string.Join("\n",dlcRows.Select(x=>
+        $"{x.id},{x.name},fire,{x.rarity},123,10,{x.texture_path},"));
+    var json=System.Text.Json.JsonSerializer.Serialize(dlcRows);
+    var fromJson=Expansion.Parse("sample_series",meta,p=>p.EndsWith(".csv")?null:json,null,dlcSlots,merged,warnings.Add);
+    Check(fromJson.Pool.Count==8,"DLC JSON");
+    var customDlc=Expansion.Parse("sample_series",meta.Replace("\"reuse_slots\": true","\"reuse_slots\": false"),
+        p=>p=="Data/slots.csv"?dlcSlots:csv,null,"invalid",merged,warnings.Add);
+    Check(customDlc.Pool.Count==8,"DLC custom slots");
+    try { Expansion.Parse("sample_series",meta.Replace("cover.png","../cover.png"),_=>csv,null,dlcSlots,merged,warnings.Add);
+        throw new Exception("accepted unsafe cover"); } catch(FormatException) {}
+    var exp=Expansion.Parse("sample_series",meta,_=>csv+"\ndstcg_001,x\nsample_series.c0,x",null,dlcSlots,merged,warnings.Add);
+    merged.Merge(exp.Pool);
+    Check(warnings.Count==2 && merged.Count==539 && merged.Find("dstcg_001").Expansion==null,"DLC conflicts");
+    var a=new Random(123);var b=new Random(123);
+    for(int i=0;i<500;i++) Check(merged.Draw(a).Select(x=>x.Id).SequenceEqual(baseline.Draw(b).Select(x=>x.Id)),"base odds unchanged");
+    var m=new Market();var l=new League();
+    Check(exp.Pool.DrawWithLuck(a,100,m,l,null,merged).All(c=>c.Expansion==exp),"exclusive DLC draw");
+    var book=new Album();book.AddStored("sample_series.c0");
+    var row=book.View(merged,m,l,new Album.Filter{Search="Sample Series",Grade=1}).Single();
+    Check(row.Price==m.Price(row.Card,m.Premium(Status.Normal)) && new Visit{role=Role.Collector}.OfferPercent(row.Card,Status.Normal)==0,"DLC market and interest");
+    Console.WriteLine("PASS: DLC CSV/JSON, conflicts, album, offers and isolated draws");
+    return;
+}
+var tune = new FoilTuning(File.ReadAllText(Path.Combine(package,"foil_tuning.json")));
+Check(tune.Values(5)[0]==.36f && tune.Values(6)[0]==.34f && tune.Values(7)[0]==.38f,"etch presets");
+Check(tune.Values(2)[6]==0 && tune.Values(5)[6]==.42f && tune.Values(6)[6]==.45f && tune.Values(7)[6]==.48f,"custom relief presets");
+var zeroUr = new FoilTuning("{'UR':{'_EtchStrength':0,'_GlitterStrength':0,'_RainbowStrength':0,'_GoldTintStrength':0,'_HoloBlend':0,'_CustomReliefStrength':0}}");
+Check(zeroUr.Values(7)[0]==0 && zeroUr.Values(7)[5]==0 && zeroUr.Values(7)[6]==0 && zeroUr.Values(5)[0]==.14f,"UR zero hot-reload schema");
+var changed = new FoilTuning("{'UR':{'_HoloBlend':0}}");
+Check(changed.Values(7)[5]==0 && changed.Values(6)[5]==.78f,"foil rank override");
+foreach(var invalidTuning in new[]{"{","{'C':{}}","{'R':{'_Wrong':0}}","{'UR':{'_EtchScale':0}}","{'SR':{'_GoldTintStrength':1.2}}"})
+{
+    try { new FoilTuning(invalidTuning); throw new Exception("accepted invalid foil settings"); }
+    catch(FormatException) {}
+    catch(Newtonsoft.Json.JsonException) {}
+}
+Console.WriteLine("PASS: foil presets, rank override, invalid settings");
 var manifest = XDocument.Load(Path.Combine(package, "manifest.xml"));
 var dll = manifest.Descendants("Assembly").Single().Value;
 Check(File.Exists(Path.Combine(package, dll)), "DLL missing");
 string Read(string name) => File.ReadAllText(Path.Combine(package, "Data", name + ".csv"));
+string TestRead(string file)
+{
+    if(file=="Data/i18n/fr/ui.json") return "{\"Album.total\":\"Somme\",\"AlbumWindow.title\":null}";
+    string path=Path.Combine(package,file);
+    return File.Exists(path)?File.ReadAllText(path):null;
+}
+var vars=new Dictionary<string,string[]>{
+    ["champion_name"]=new[]{"A"},["champion"]=new[]{"X","Y"},["underdog"]=null,
+    ["banned"]=new string[]{null,"B"},["empty"]=Array.Empty<string>()
+};
+Check(NewspaperTemplateRenderer.Render("{champion_name}{champion_name[0]} {champion[1]}{banned[1]}",vars)=="AA YB","news rendering");
+Check(NewspaperTemplateRenderer.Render("{champion[9]}{unknown}{banned[0]}{empty}{underdog[1]}{champion[-1]}{x[999999999999999]}",vars)=="","news null safety");
+Check(new NewsRule{image="../news.png"}.ImagePath==null && new NewsRule{image=@"a\b.png"}.ImagePath==null &&
+    new NewsRule{image=""}.ImagePath==null && new NewsRule{image="ok.png"}.ImagePath=="Data/NewspaperImages/ok.png","image isolation");
+LocalizationManager.Load("fr",TestRead,Console.WriteLine,Console.WriteLine);
+Check(L.Ui("Album.total")=="Somme" && L.Ui("AlbumWindow.title")=="Pokémon Binder" &&
+    L.News("champion.title")=="Last week's champion","key fallback");
+LocalizationManager.Load("ja",TestRead,Console.WriteLine,Console.WriteLine);
+Check(L.Ui("Album.total")=="Total: " && Visit.Title(Role.Merchant)=="Card dealer" &&
+    LocalizationManager.IsNote("导师笔记：宝可梦卡牌") && LocalizationManager.PlayerName("灯塔")=="Beacon","folder fallback");
+LocalizationManager.Load("zh",TestRead,Console.WriteLine,Console.WriteLine);
+Check(Visit.Title(Role.Merchant)=="卡牌商人" && L.News("ban.title")=="禁卡公告","switch back");
+Console.WriteLine("PASS: locale switch, fallback, legacy names, image paths, indexed templates");
 string cards = Read("cards"), slots = Read("slots");
 var pool = new CardPool(cards, slots);
 var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
@@ -146,6 +219,19 @@ for (int day = 1; day <= 365; day++)
             (v.OfferPercent(ur, Status.Banned) != 0) == (v.role == Role.Collector), "buyer policy");
     }
 }
+var npcConfig=Newtonsoft.Json.JsonConvert.DeserializeObject<NpcRule[]>(TestRead("Data/npcs.json"));
+foreach(var rule in npcConfig)
+{
+    if(rule.group=="card_dealer") rule.weekly_weight=new decimal[7];
+    else rule.daily_rate=rule.id=="Duelist"?1m:0m;
+}
+LocalizationManager.Reset();
+LocalizationManager.Load("en",path=>path=="Data/npcs.json"?Newtonsoft.Json.JsonConvert.SerializeObject(npcConfig):TestRead(path),
+    Console.WriteLine,Console.WriteLine);
+Check(Enumerable.Range(1,14).All(day=>Agenda.Plan(day,12345,pool).visits.Single().role==Role.Duelist),"configured NPC probability");
+LocalizationManager.Reset();
+LocalizationManager.Load("zh",TestRead,Console.WriteLine,Console.WriteLine);
+Console.WriteLine("PASS: merchant disabled and daily duelist=1 for 14 days");
 var plans=Enumerable.Range(1,10000).Select(day=>Agenda.Plan(day,12345,pool)).ToArray();
 Check(plans.All(p=>p.visits.Count(v=>v.role!=Role.Merchant)<=1),"guest limit");
 Console.WriteLine($"10000 days: buyers {plans.Count(p=>p.visits.Any(v=>!v.Seller))}, singles {plans.Count(p=>p.visits.Any(v=>v.role==Role.Duelist))}");
@@ -276,19 +362,16 @@ Check(legacy.current.players.All(p=>!string.IsNullOrEmpty(p.deckId)) && legacy.c
     var legal=pool.Decks[0].core_cards;
     var illegal=legal.ToArray();
     illegal[0]="dstcg_038"; illegal[1]="dstcg_050"; illegal[2]="dstcg_435";
-    int cash66=1500;
-    Check(!contest.current.CanEnter(true,legal,pool) && !contest.current.TryPay(499,_=>throw new Exception()),"fee gate");
-    Check(contest.current.TryPay(cash66,x=>cash66-=x) && cash66==1000,"fee");
     contest=Newtonsoft.Json.JsonConvert.DeserializeObject<League>(Newtonsoft.Json.JsonConvert.SerializeObject(contest));
     contest.Sync(7,false,pool);
     var week66=contest.current;
-    Check(!week66.TryPay(cash66,_=>throw new Exception()) && !week66.CanEnter(false,legal,pool)
-        && !week66.CanEnter(true,legal.Take(19).ToArray(),pool) && !week66.CanEnter(true,illegal,pool)
-        && week66.CanEnter(true,legal,pool),"weekly eligibility");
+    Check(!week66.CanEnter(false,legal,pool,contest)
+        && !week66.CanEnter(true,legal.Take(19).ToArray(),pool,contest) && !week66.CanEnter(true,illegal,pool,contest)
+        && week66.CanEnter(true,legal,pool,contest),"weekly eligibility");
     Check(contest.SettleWithPlayer(pool,legal,true,out int placement) && week66.wins.Sum()==36 &&
-        contest.notices.Single().rank==placement && !contest.SettleWithPlayer(pool,legal,true,out _),"9 player league");
+        contest.awards.Single().rank==placement && !contest.SettleWithPlayer(pool,legal,true,out _),"9 player league");
     contest.Sync(8,false,pool);
-    Check(!contest.current.feePaid && !contest.notices.Single().claimed,"next Monday");
+    Check(!contest.current.feePaid && !contest.awards.Single().Complete,"next Monday");
     int[] rewards66={5000,3000,1000,500,500,500,200,100,100};
     for(int r66=1;r66<=9;r66++){
         var n66=new PrizeNotice{rank=r66,week=1,delivered=true};

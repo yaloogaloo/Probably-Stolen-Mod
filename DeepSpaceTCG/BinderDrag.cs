@@ -47,6 +47,7 @@ namespace DeepSpaceTCG
     internal sealed class BinderCardDragHandler : MonoBehaviour, IPointerDownHandler, IBeginDragHandler,
         IDragHandler, IEndDragHandler, IPointerClickHandler
     {
+        public Album SourceAlbum;
         public Card Card;
         public int Count;
         public Texture2D Picture;
@@ -121,16 +122,22 @@ namespace DeepSpaceTCG
                 ghost.position=p;
             var store=EmporiumEntry.Instance;
             if(store==null || RectTransformUtility.RectangleContainsScreenPoint(BinderRect,point,binderCamera)) return null;
-            var inv=RenderHandler.RaycastFindParentElement<GameInventory>(point,null) as GameGridInventory;
-            if(inv==null)
+            var box=RenderHandler.RaycastFindParentElement<GameItemElement>(point,null)
+                ?? RenderHandler.RaycastElement<GameItemElement>(point,null);
+            if(box!=null && box.identifier==Entry.BoxId)
             {
-                var destination=Entry.Active?.WallDrop(staged,point);
-                return BinderTransfer.Valid(destination,staged) ? destination : null;
+                var destination=box.TryFindOneValidInventorySlot(staged);
+                bool boxOk=BinderTransfer.Valid(destination,staged)
+                    && GeneralHelper.MayPlayerInsertInto(destination.inventory)
+                    && !destination.inventory.IsInsertLocked();
+                return boxOk ? destination : null;
             }
+            var inv=RenderHandler.RaycastFindParentElement<GameInventory>(point,null) as GameGridInventory;
+            if(inv==null) return null;
             if(inv.handler==null || inv.inventoryShape==null) return null;
             if(inv!=store.stashHolderElement && inv!=store.invElement && inv!=store.frontInvinvElement &&
                inv!=store.backInvinvElement && inv!=store.backInvinvElementCounter &&
-               inv!=store.showcaseElement && Entry.Active?.IsDeckGrid(inv)!=true && inv.GetParentItem()==null) return null;
+               inv!=store.showcaseElement && inv.GetParentItem()==null) return null;
             var rt=inv.rectTransform;
             var canvas=rt.GetComponentInParent<Canvas>().rootCanvas;
             var cam=canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:canvas.worldCamera;
@@ -185,6 +192,7 @@ namespace DeepSpaceTCG
             var move=pressed;
             pressed=BinderMove.None;
             if(move==BinderMove.None) { OnClickZoom?.Invoke(Card); return; }
+            if(SourceAlbum?.CanQuickMove(Card.Id)!=true) return;
             var store=EmporiumEntry.Instance;
             if(Count<=0 || store==null || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButton(1)) return;
             if(move==BinderMove.Trash && MapUIManager.Instance!=null && MapUIManager.Instance.isOutside) return;

@@ -45,12 +45,13 @@ namespace DeepSpaceTCG
             return RGB(Colors[r]);
         }
 
-        public CardUI(StarArt art, string id, string title, int width, int height, Action closed = null,bool draggable=true)
+        public CardUI(StarArt art, string id, string title, int width, int height, Action closed = null,
+            bool draggable=true, bool closeOnEscape=true)
         {
             this.art = art;
             var b = CustomUIManager.Window(id, title, CustomUIManager.LAYER_PAPER)
-                .SetSize(width+40,height+68).Center().SetDraggable(draggable).SetCloseOnEscape(true)
-                .AddLabel("星图", "font");
+                .SetSize(width+40,height+68).Center().SetDraggable(draggable).SetCloseOnEscape(closeOnEscape)
+                .AddLabel(L.Ui("CardUI.font"), "font");
             if (closed != null) b.OnClose(closed);
             Window = b.GetWindow();
             var sample = Window.Get("font");
@@ -78,24 +79,42 @@ namespace DeepSpaceTCG
             onOverlayClosed = onClosed;
         }
 
+        internal static Canvas EffectiveCanvas(Transform t)
+        {
+            if (t == null) return null;
+            var cur = t.GetComponentInParent<Canvas>();
+            while (cur != null && !cur.isRootCanvas && !cur.overrideSorting)
+            {
+                var p = cur.transform.parent;
+                cur = p != null ? p.GetComponentInParent<Canvas>() : null;
+            }
+            return cur;
+        }
+
         public static CardUI CreateOverlay(StarArt art, string name, int width, int height, int sortingOrder,
-            float dimAlpha, Action onClosed = null, Action onBackdropClick = null)
+            float dimAlpha, Action onClosed = null, Action onBackdropClick = null, Transform hostLayer = null)
         {
             var mgr = CustomUIManager.Instance;
             if (mgr == null) return null;
-            var layer = mgr.GetLayerRoot(CustomUIManager.LAYER_PAPER);
+            var layer = hostLayer
+                ?? mgr.GetLayerRoot(CustomUIManager.LAYER_PAPER)
+                ?? mgr.GetLayerRoot(CustomUIManager.LAYER_OVERLAY);
             if (layer == null) return null;
             var root = new GameObject(name, typeof(RectTransform));
             root.transform.SetParent(layer, false);
+            root.transform.SetAsLastSibling();
             var rootRt = (RectTransform)root.transform;
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
 
+            var parentCanvas = EffectiveCanvas(layer);
+            int baseOrder = parentCanvas != null ? parentCanvas.sortingOrder : 0;
             var canvas = root.AddComponent<Canvas>();
             canvas.overrideSorting = true;
-            canvas.sortingOrder = sortingOrder;
+            if (parentCanvas != null) canvas.sortingLayerID = parentCanvas.sortingLayerID;
+            canvas.sortingOrder = Mathf.Max(sortingOrder, baseOrder + 50);
             root.AddComponent<GraphicRaycaster>();
 
             var bg = root.AddComponent<Image>();
@@ -175,7 +194,7 @@ namespace DeepSpaceTCG
         // font before the first mesh rebuild, independently of the cached UI font.
         internal TextMeshProUGUI BinderButton(Transform tray,Action action)
         {
-            const string caption="加入卡册";
+            string caption=L.Ui("CardUI.add");
             var button=Box(tray,846,18,146,42,RGB(0xe6b467));
             Box(button.transform,2,2,142,2,RGB(0xffdf98));
             Box(button.transform,2,38,142,3,RGB(0x976335));
@@ -228,12 +247,13 @@ namespace DeepSpaceTCG
                 var im=Node(p,3+(134-fit.width)/2,3+(196-fit.height)/2,fit.width,fit.height)
                     .gameObject.AddComponent<Image>();
                 im.sprite=sprite;
+                if(!back) PtcgFoil.Bind(im,CardPool.Rank(card),cardId:card?.Id);
                 im.raycastTarget=false;
                 if(back) im.color=new Color(.35f,.42f,.52f,.38f);
                 return face;
             }
             Box(p,5,5,130,192,Color.Lerp(Ink,rim,.14f));
-            Text(p,card==null?"缺图":"缺图："+card.Id,6,20,128,162,14,Muted,TextAlignmentOptions.Center);
+            Text(p,card==null?L.Ui("CardUI.missing"):L.Ui("CardUI.missingPrefix")+card.Id,6,20,128,162,14,Muted,TextAlignmentOptions.Center);
             return face;
         }
     }

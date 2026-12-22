@@ -88,7 +88,8 @@ namespace DeepSpaceYGO
             {
                 var entry = Active;
                 if (entry == null || __instance == null || __instance.inner == null) return;
-                if (!entry.TryGetCard(__instance.identifier, out var card)) return;
+                var card = entry.ResolveCard(__instance);
+                if (card == null) return;
                 int rank = CardPool.Rank(card);
                 if (rank < 2) return;
                 var fx = __instance.inner.gameObject.GetComponent<PhysicalCardRarityFx>();

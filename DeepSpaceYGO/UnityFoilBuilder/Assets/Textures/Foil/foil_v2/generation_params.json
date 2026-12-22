@@ -1,0 +1,46 @@
+{
+  "seed": 20261220,
+  "size": 2048,
+  "card_aspect": 0.693069306930693,
+  "diag_period_uv": 0.028,
+  "ortho_period_uv": 0.026,
+  "ridge_sharpness": 5.5,
+  "local_warp": 0.012,
+  "diag_analysis": {
+    "seam_h_mse": 24.89794921875,
+    "seam_v_mse": 41.09765625,
+    "height_mean": 0.12063761411928663,
+    "height_std": 0.19268913955685227,
+    "height_min": 0.0,
+    "height_max": 0.9529411764705882,
+    "dominant_normal_deg_phys": -70.5328552049437,
+    "expected_normal_deg": 45.0,
+    "normal_error_deg": 25.5328552049437,
+    "tangent_mean_angle_deg": 135.0,
+    "expected_tangent_deg": 135.0,
+    "alpha_mean": 114.17119550704956,
+    "alpha_min": 59,
+    "alpha_max": 173
+  },
+  "ortho_analysis": {
+    "seam_h_mse": 0.7451171875,
+    "seam_v_mse": 0.53955078125,
+    "H_mean": 0.11997924692490522,
+    "V_mean": 0.11958123655880198,
+    "H_normal_deg": -14.154612964396101,
+    "V_normal_deg": 9.599381644681753,
+    "H_normal_err_from_90": 14.154612964396101,
+    "V_normal_err_from_0": 9.599381644681753,
+    "alpha_mean": 106.55283737182617,
+    "alpha_min": 60,
+    "alpha_max": 165
+  },
+  "asset_pass_gates": {
+    "diag_seam_h_mse_lt_80": true,
+    "diag_seam_v_mse_lt_80": true,
+    "diag_direction_ok": true,
+    "ortho_seam_ok": true,
+    "ortho_H_near_90": true,
+    "ortho_V_near_0": true
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "deep_space_tcg_expansion_sv9a",
+  "name_zh": "热风竞技场",
+  "name_en": "Heat Wave Arena",
+  "name_es": "Arena de Olas de Calor",
+  "pack_item_id": "deep_space_tcg_expansion_sv9a.booster",
+  "enabled": true,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

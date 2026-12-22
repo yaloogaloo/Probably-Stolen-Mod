@@ -1,0 +1,52 @@
+{
+  "dailyChance": 0.2,
+  "minDays": 3,
+  "maxDays": 3,
+  "commissions": [
+    {
+      "id": "deep_space_tcg.commission.flat_to_token",
+      "mode": "any_cu",
+      "enabled": true,
+      "titleKey": "Commission.flatTitle",
+      "descKey": "Commission.flatDesc",
+      "progressKey": "Commission.progress",
+      "requesterKey": "Commission.requester",
+      "rarities": ["C", "U"],
+      "requiredCount": 1000,
+      "lockedKeepCount": 2,
+      "rewardTokenCount": 1,
+      "minDays": 3,
+      "maxDays": 3
+    },
+    {
+      "id": "deep_space_tcg.commission.card_to_token",
+      "mode": "single_card",
+      "enabled": true,
+      "titleKey": "Commission.cardTitle",
+      "descKey": "Commission.cardDesc",
+      "progressKey": "Commission.cardProgress",
+      "requesterKey": "Commission.requester",
+      "rarities": ["C", "U"],
+      "requiredCount": 20,
+      "lockedKeepCount": 2,
+      "rewardTokenCount": 1,
+      "minDays": 3,
+      "maxDays": 3
+    },
+    {
+      "id": "deep_space_tcg.commission.type_to_token",
+      "mode": "single_type",
+      "enabled": true,
+      "titleKey": "Commission.typeTitle",
+      "descKey": "Commission.typeDesc",
+      "progressKey": "Commission.typeProgress",
+      "requesterKey": "Commission.requester",
+      "rarities": ["C", "U"],
+      "requiredCount": 120,
+      "lockedKeepCount": 2,
+      "rewardTokenCount": 1,
+      "minDays": 3,
+      "maxDays": 3
+    }
+  ]
+}

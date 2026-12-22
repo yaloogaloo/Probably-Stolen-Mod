@@ -14,6 +14,42 @@ namespace DeepSpaceTCG
     {
         internal readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal);
         internal readonly Dictionary<string, int> Stored = new Dictionary<string, int>(StringComparer.Ordinal);
+        internal readonly HashSet<string> Locked = new HashSet<string>(StringComparer.Ordinal);
+
+        public bool IsLocked(string cardId) => !string.IsNullOrEmpty(cardId) && Locked.Contains(cardId);
+
+        public bool CanQuickMove(string cardId) => StoredCount(cardId) > (IsLocked(cardId) ? 2 : 0);
+
+        public bool ToggleLock(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return false;
+            if (!Locked.Add(cardId))
+            {
+                Locked.Remove(cardId);
+                return false;
+            }
+            return true;
+        }
+
+        public void RestoreLocked(string data)
+        {
+            Locked.Clear();
+            if (!string.IsNullOrEmpty(data))
+                Locked.UnionWith(data.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        public string SaveLocked() => string.Join("\n", Locked.OrderBy(x => x, StringComparer.Ordinal));
+
+        public int TakeStored(string cardId, int count)
+        {
+            if (string.IsNullOrEmpty(cardId) || count <= 0 || !Stored.TryGetValue(cardId, out int cur) || cur <= 0)
+                return 0;
+            int taken = Math.Min(cur, count);
+            held = null;
+            if (cur == taken) { Stored.Remove(cardId); order.Remove(cardId); }
+            else Stored[cardId] = cur - taken;
+            return taken;
+        }
 
         public void Restore(string data)
         {
@@ -117,10 +153,47 @@ namespace DeepSpaceTCG
             var key=(filter.Grade,filter.Type,filter.Ownership,filter.Trend,filter.Sort,filter.Descending);
             if(!views.TryGetValue(key,out var rows))
                 views[key]=rows=filter.Apply(held,Sequence);
+            if(!string.IsNullOrWhiteSpace(filter.Search))
+            {
+                string kw=StripTags(filter.Search).Trim();
+                if(kw.Length>0)
+                {
+                    kw=kw.Replace('’', (char)39);
+                    rows=Array.FindAll(rows, r => MatchesSearch(r.Card, kw));
+                }
+            }
             return rows;
         }
+        static bool MatchesSearch(Card card, string query)
+        {
+            if (card.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                card.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            string display = card.DisplayName;
+            if (display.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (LocalizationManager.Language == "es" &&
+                System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(display, query,
+                    System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0)
+                return true;
+            return card.Expansion is Expansion e && (e.NameEn.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0 ||
+                e.NameZh.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
+        }
+
+        static string StripTags(string text)
+        {
+            if(string.IsNullOrEmpty(text) || text.IndexOf('<')<0) return text ?? "";
+            var sb=new System.Text.StringBuilder(text.Length);
+            bool inTag=false;
+            for(int i=0;i<text.Length;i++)
+            {
+                char c=text[i];
+                if(c=='<') { inTag=true; continue; }
+                if(c=='>' && inTag) { inTag=false; continue; }
+                if(!inTag) sb.Append(c);
+            }
+            return sb.ToString();
+        }
         public static string ValueLabel(long total) =>
-            "总价值："+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
+            L.Ui("Album.total")+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
 
         public HashSet<string> Discover(IEnumerable<Card> cards)
         {
@@ -160,14 +233,24 @@ namespace DeepSpaceTCG
         {
             public int Grade, Type=0, Ownership=0, Trend=0, Sort, Page;
             public bool Descending;
+            public string Search = "";
             public const int PageSize = 18;
-            public static readonly string[] Types = { "全部属性", "草", "火", "水", "雷", "超", "斗", "恶", "钢", "龙", "无" };
+            public static readonly string[] Types = { "", "草", "火", "水", "雷", "超", "斗", "恶", "钢", "龙", "无", "其" };
+            const int OtherTypeIndex = 11;
+
+            static bool MatchType(string cardType, int typeIdx)
+            {
+                if (typeIdx == 0) return true;
+                if (typeIdx == OtherTypeIndex)
+                    return string.IsNullOrEmpty(cardType) || Array.IndexOf(Types, cardType, 1, OtherTypeIndex - 1) < 0;
+                return cardType == Types[typeIdx];
+            }
 
             public Row[] Apply(IEnumerable<Row> source, Func<string,int> sequence=null)
             {
                 var rows = source.Where(r =>
                     (Grade == 0 || CardPool.Rank(r.Card) == Grade - 1) &&
-                    (Type == 0 || r.Card.Type == Types[Type]) &&
+                    MatchType(r.Card.Type, Type) &&
                     (Ownership == 0 || (Ownership == 1 ? r.Count > 0 : r.Count == 0)) &&
                     (Trend == 0 || (int)r.Status == Trend));
                 if (Sort == 0)
@@ -247,7 +330,34 @@ namespace DeepSpaceTCG
             }
             return (flip,reveal);
         }
-        public static string Cue(int peak) => peak<2?"paper":peak<4?"chime":peak<6?"rise":"bloom";
+        internal static (bool flip,int reveal) Crossed(float before,float now,int[] ranks,float[] flipStarts)
+        {
+            if (flipStarts == null || flipStarts.Length < ranks.Length) return Crossed(before, now, ranks);
+            bool flip=false;
+            int reveal=-1;
+            for(int i=0;i<ranks.Length;i++)
+            {
+                float start=flipStarts[i];
+                if(before<start && now>=start) flip=true;
+                float fBefore=Math.Min(1f,Math.Max(0f,(before-start)/.26f));
+                float fNow=Math.Min(1f,Math.Max(0f,(now-start)/.26f));
+                if(fBefore<.5f && fNow>=.5f && (reveal<0 || ranks[i]>ranks[reveal])) reveal=i;
+            }
+            return (flip,reveal);
+        }
+        public static string Cue(int peak)
+        {
+            if (peak < 2) return "paper";
+            switch (peak)
+            {
+                case 2: return "chime";
+                case 3: return "chime_rr";
+                case 4: return "rise";
+                case 5: return "rise_sr";
+                case 6: return "bloom";
+                default: return "bloom_ur";
+            }
+        }
     }
 
     internal static class RevealTiming

@@ -227,6 +227,8 @@ namespace DeepSpaceYGO
             AssignTrends(pool, rng);
         }
 
+        internal const int BannedCount = 100, HotCount = 40, ColdCount = 40;
+
         // YGO weekly market: ignore real registered decks. Seeded by week number so
         // the same weekIndex always yields the same champion / cold / banned picks.
         internal void AssignTrends(CardPool pool, Random rng)
@@ -244,9 +246,9 @@ namespace DeepSpaceYGO
                 }
                 return list.ToArray();
             }
-            banned = Pick(2);
-            hot = Pick(10);
-            cold = Pick(10);
+            banned = Pick(BannedCount);
+            hot = Pick(HotCount);
+            cold = Pick(ColdCount);
         }
 
         [NonSerialized] private Dictionary<string, Status> trends;
@@ -335,9 +337,10 @@ namespace DeepSpaceYGO
         private void RepairTrends(Week week, CardPool pool)
         {
             if (week == null || !week.Settled) return;
-            if (week.banned?.Length == 2 && week.hot?.Length == 10 && week.cold?.Length == 10 &&
+            int total = Week.BannedCount + Week.HotCount + Week.ColdCount;
+            if (week.banned?.Length == Week.BannedCount && week.hot?.Length == Week.HotCount && week.cold?.Length == Week.ColdCount &&
                 week.banned.Concat(week.hot).Concat(week.cold).Select(id => pool.Find(id)?.Name)
-                    .Where(n => n != null).Distinct().Count() == 22) return;
+                    .Where(n => n != null).Distinct().Count() == total) return;
             week.AssignTrends(pool, Stream(week.number, 104729));
         }
 

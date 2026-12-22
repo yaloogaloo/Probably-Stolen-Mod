@@ -19,6 +19,7 @@ namespace DeepSpaceTCG
                 new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect);
         }
 
+        internal readonly Dictionary<string,Expansion> Expansions=new Dictionary<string,Expansion>();
         private string modId;
         public void Bind(string id) => modId=id;
 
@@ -26,7 +27,7 @@ namespace DeepSpaceTCG
         public Texture2D Picture(Card card, bool readable = false)
         {
             if(card==null || modId==null) return null;
-            return Load(readable ? card.Id + "@r" : card.Id, CardImages.Paths(card), readable);
+            return Load(readable ? card.Id + "@r" : card.Id, CardImages.Paths(card), readable,card.Expansion);
         }
 
         // The custom covers are independent from all card IDs. Only local files are decoded.
@@ -59,6 +60,7 @@ namespace DeepSpaceTCG
             tex.Apply(false,true);
             return tex;
         }
+        public Texture2D Arena()=>Load("@arena",new[]{"Textures/duel_arena.png"},true);
         public Texture2D DeckCase()
         {
             var tex=Load("@case",new[]{"Textures/deck_case.png"},true);
@@ -67,13 +69,15 @@ namespace DeepSpaceTCG
         }
         public Texture2D Spread()=>Load("@spread",new[]{"Textures/binder_spread.png"});
         public Texture2D AlbumCover() => Load("@album",new[]{"Textures/album_cover.png"},true);
+        public Texture2D FoilToken() => Load("@foil_token",new[]{"Textures/Items/foil_token.png"},true);
         public Texture2D PackSkin(string skin)
         {
             if (string.IsNullOrEmpty(skin)) return Wrapper();
+            if(Expansions.TryGetValue(skin,out var e)) return Load("@"+skin,new[]{e.Cover},true,e) ?? Wrapper();
             return Load("@" + skin, new[] { "Textures/packs/" + skin + ".png", "Textures/booster_pack.png" }, true) ?? Wrapper();
         }
 
-        private Texture2D Load(string key,IEnumerable<string> paths,bool readable=false)
+        private Texture2D Load(string key,IEnumerable<string> paths,bool readable=false,Expansion source=null)
         {
             if(pictures.TryGetValue(key,out var found)) return found;
             foreach(var path in paths)
@@ -81,7 +85,7 @@ namespace DeepSpaceTCG
                 Texture2D texture=null;
                 try
                 {
-                    var bytes=ModHelper.ReadModFileBytes(modId,path);
+                    var bytes=source!=null ? source.Image(path) : ModHelper.ReadModFileBytes(modId,path);
                     if(!CardImages.HasImageHeader(bytes)) continue;
                     texture=new Texture2D(2,2,TextureFormat.RGBA32,false);
                     if(ImageConversion.LoadImage(texture,bytes,!readable))
@@ -128,7 +132,7 @@ namespace DeepSpaceTCG
             faces.Clear();
             foreach(var key in new List<string>(pictures.Keys))
             {
-                if(keepPacks && key.StartsWith("@pack",StringComparison.Ordinal)) continue;
+                if(keepPacks && (key.StartsWith("@pack",StringComparison.Ordinal) || key=="@premium_pack" || key=="@foil_token" || key=="@arena")) continue;
                 if(pictures[key]!=null) UnityEngine.Object.Destroy(pictures[key]);
                 pictures.Remove(key);
             }

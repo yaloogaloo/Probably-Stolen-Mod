@@ -1,0 +1,17 @@
+{
+  "section": "TCG 专版",
+  "signature": "—— 卡牌委员会",
+  "folio": "第三版 | 共三版",
+  "open": "▶ TCG 专版",
+  "back": "◀ 返回原版",
+  "champion.title": "上周夺冠",
+  "champion.body": "恭喜{champion_name[0]}选手夺得冠军。",
+  "champion.body.empty": "首届决斗大赛正在火热进行中，本周日将揭晓首位冠军！",
+  "ban.title": "禁卡公告",
+  "ban.body": "经过卡牌委员会讨论，{banned[0]}和{banned[1]}太过强势，将设为禁卡。",
+  "ban.body.single": "经过卡牌委员会讨论，{banned[0]}太过强势，将设为禁卡。",
+  "ban.body.empty": "卡牌委员会正在评估本周赛事表现，首期禁卡名单将于下周一公布。",
+  "market.title": "卡牌价格波动",
+  "market.body": "{champion_name}选手的主力卡成为热门卡，价格大涨；{underdog[0]}、{underdog[1]}等卡则成为冷门卡。",
+  "market.body.empty": "本周赛事尚未结算，热门卡与冷门卡行情将在下周一同步更新。"
+}

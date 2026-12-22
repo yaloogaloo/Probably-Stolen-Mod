@@ -10,6 +10,8 @@
     <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="true" />
     <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" />
     <Reference Include="0Harmony" HintPath="$(GameManagedDir)/0Harmony.dll" />
+    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
+    <Reference Include="UnityEngine.AssetBundleModule" HintPath="$(GameManagedDir)/UnityEngine.AssetBundleModule.dll" Private="true" />
     <Reference Include="UnityEngine.AudioModule" HintPath="$(GameManagedDir)/UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManagedDir)/UnityEngine.CoreModule.dll" />
     <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManagedDir)/UnityEngine.JSONSerializeModule.dll" />

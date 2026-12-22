@@ -1,0 +1,10 @@
+{
+  "id": "deep_space_tcg_expansion_sv7",
+  "name_zh": "星晶奇迹",
+  "name_en": "Stellar Miracle",
+  "name_es": "Milagro Estelar",
+  "pack_item_id": "deep_space_tcg_expansion_sv7.booster",
+  "enabled": true,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

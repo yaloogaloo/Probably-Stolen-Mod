@@ -1,0 +1,10 @@
+{
+  "id": "deep_space_tcg_expansion_sv10",
+  "name_zh": "火箭队的荣耀",
+  "name_en": "The Glory of Team Rocket",
+  "name_es": "La Gloria del Equipo Rocket",
+  "pack_item_id": "deep_space_tcg_expansion_sv10.booster",
+  "enabled": true,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

@@ -354,7 +354,9 @@ namespace DeepSpaceYGO
             {
                 string ban1 = CardName(result.banned[0]);
                 string ban2 = CardName(result.banned[1]);
-                banBody = $"经过卡牌委员会讨论，{ban1}和{ban2}卡太过强势，将设为禁卡。";
+                banBody = result.banned.Length > 2
+                    ? $"经过卡牌委员会讨论，{ban1}、{ban2}等 {result.banned.Length} 张卡太过强势，将设为禁卡。"
+                    : $"经过卡牌委员会讨论，{ban1}和{ban2}卡太过强势，将设为禁卡。";
             }
             else if (hasResult && result.banned != null && result.banned.Length == 1)
             {

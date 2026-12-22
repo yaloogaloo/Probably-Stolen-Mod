@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace DeepSpaceYGO
 {
-    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt }
+    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt, Specialist }
 
     [Serializable]
     internal sealed class Visit
@@ -24,8 +24,18 @@ namespace DeepSpaceYGO
             Role.Collector => "上层区卡牌收集党",
             Role.Merchant => "卡牌商人",
             Role.Bankrupt => "破产的牌佬",
+            Role.Specialist => "卡牌专收客",
             _ => "决斗者卖家"
         };
+
+        internal static readonly string[] CardCategories =
+            { "通常", "效果", "仪式", "融合", "同调", "超量", "灵摆", "连接", "魔法", "陷阱" };
+
+        internal static string FormatCategoryFull(string category)
+        {
+            if (string.IsNullOrEmpty(category)) return "效果怪兽";
+            return (category == "魔法" || category == "陷阱") ? category : category + "怪兽";
+        }
 
         public static Visit Create(Role role, CardPool pool, Random rng)
         {
@@ -48,6 +58,10 @@ namespace DeepSpaceYGO
                     break;
                 case Role.Collector: v.budget = rng.Next(2000, 4501); break;
                 case Role.Citizen: v.budget = rng.Next(150, 501); break;
+                case Role.Specialist:
+                    v.budget = rng.Next(600, 1801);
+                    v.favorite = CardCategories[rng.Next(CardCategories.Length)];
+                    break;
                 default:
                     v.budget = rng.Next(500, 1501);
                     if (role == Role.Fan)
@@ -73,15 +87,18 @@ namespace DeepSpaceYGO
         }
 
         // 0 means refused. Percentages affect the live offer only.
-        internal const int FanBonus = 75, StrengthBonus = 40;
+        internal const int FanBonus = 900, StrengthBonus = 40, SpecialistBonus = 25;
         public int OfferPercent(Card card, Status status)
         {
             if (Seller) return 0;
-            if (card == null) return role==Role.Collector ? 0 : 100;
+            if (card == null) return (role == Role.Collector || role == Role.Specialist) ? 0 : 100;
             if (role == Role.Bankrupt) return 0;
             if (status == Status.Banned && role != Role.Collector) return 0;
             if (role == Role.Collector)
                 return status == Status.Banned ? 200 : (CardPool.Rank(card) < 2 ? 0 : 120);
+            if (role == Role.Specialist)
+                return !string.IsNullOrEmpty(favorite) && string.Equals(card.Category, favorite, StringComparison.Ordinal)
+                    ? 100 + SpecialistBonus : 0;
             if (role == Role.Fighter && status == Status.Hot) return 100+StrengthBonus;
             if (role == Role.Fan && !string.IsNullOrEmpty(favorite) && card.Name.Contains(favorite)) return 100+FanBonus;
             return 100;
@@ -109,11 +126,12 @@ namespace DeepSpaceYGO
             if (roll < 75) // 75% 总概率：买家、散卡卖家与以物换物合并池，内部随机分配
             {
                 int r = rng.Next(100);
-                Role picked = r < 20 ? Role.Citizen
-                            : r < 38 ? Role.Fighter
-                            : r < 56 ? Role.Fan
-                            : r < 70 ? Role.Duelist
-                            : r < 88 ? Role.Collector
+                Role picked = r < 16 ? Role.Citizen
+                            : r < 31 ? Role.Fighter
+                            : r < 46 ? Role.Fan
+                            : r < 62 ? Role.Specialist
+                            : r < 75 ? Role.Duelist
+                            : r < 89 ? Role.Collector
                             : Role.Bankrupt;
                 visits.Add(Visit.Create(picked, pool, rng));
             }

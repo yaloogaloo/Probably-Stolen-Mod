@@ -1,0 +1,10 @@
+{
+  "id": "deep_space_tcg_expansion_sv7a",
+  "name_zh": "乐园腾龙",
+  "name_en": "Paradise Dragona",
+  "name_es": "Dragona del Paraíso",
+  "pack_item_id": "deep_space_tcg_expansion_sv7a.booster",
+  "enabled": true,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

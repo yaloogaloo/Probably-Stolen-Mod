@@ -142,8 +142,10 @@ namespace DeepSpaceYGO
             void Listing(Status status, string label)
             {
                 var names = pool.Cards.Where(c => league.StatusOf(c,pool) == status).Select(c => c.Name).Distinct().ToArray();
-                window.AddLabel($"{label}  ×{market.Premium(status)/10000m:0.0#}    " +
-                    (names.Length == 0 ? "暂无" : string.Join("、", names)));
+                string summary = names.Length == 0
+                    ? "暂无"
+                    : (names.Length > 12 ? $"共 {names.Length} 种：{string.Join("、", names.Take(12))} 等" : string.Join("、", names));
+                window.AddLabel($"{label}  ×{market.Premium(status)/10000m:0.0#}    {summary}");
             }
             if(result?.banned?.Length>0) Listing(Status.Banned,"上期禁卡");
             window.AddHeader("03   本周行情速览");

@@ -21,15 +21,19 @@ namespace DeepSpaceTCG
             inv == store.hiddenElement || inv == store.responseInventory ||
             inv == store.responseInventoryClosable;
 
+        internal static bool IsPackItem(GameItem item) =>
+            item != null && (item.identifier == Market.Pack || item.identifier == Market.Pack151 || item.identifier == Market.PremiumPack ||
+                (item.identifier!=null && Active?.expansions.ContainsKey(item.identifier)==true));
+
         internal static bool EligibleAt(GameItem item, GameInventory bag, GameInventory counter) =>
-            item?.identifier == Market.Pack && item.unitCount == 1 && item.parentInventory != null &&
+            IsPackItem(item) && item.unitCount == 1 && item.parentInventory != null &&
             (item.parentInventory == bag || item.parentInventory == counter) &&
             GeneralHelper.IsItemEffectivelyOwned(item) && item.MayRemove();
 
         private static bool Eligible(GameItem item)
         {
             var store = EmporiumEntry.Instance;
-            if (store == null || item == null || item.identifier != Market.Pack || item.unitCount != 1)
+            if (store == null || !IsPackItem(item) || item.unitCount != 1)
                 return false;
             if (IsDisallowedPackContainer(item.parentInventory, store))
                 return false;
@@ -66,7 +70,7 @@ namespace DeepSpaceTCG
         private void Report(string message)
         {
             log.Log(message);
-            Panel("TCG 提示").AddLabel(message).AddButton("关闭", Close).Show();
+            Panel(L.Ui("Interaction.title")).AddLabel(message).AddButton(L.Ui("Interaction.close"), Close).Show();
         }
 
         internal bool PlaceCardToBagOrCounter(Card card)
@@ -88,11 +92,73 @@ namespace DeepSpaceTCG
             return false;
         }
 
-        private Card[] DrawOpening() => pool.DrawWithLuck(random,HealthData.GetLuck(),market,league);
+        internal const string PackCardsTag = "deep_space_tcg.pack_cards";
+        private static int _sessionNormalPackCount = 0;
+        private static readonly double[] MinorMilestoneMultipliers = { 1d, 1d, 1d, 1.3d, 1.5d, 1.8d, 2.0d, 2.0d };
+        private static readonly double[] MajorMilestoneMultipliers = { 1d, 1d, 1d, 1.5d, 2.0d, 2.8d, 3.5d, 4.0d };
+
+        private Card[] DrawOpening(GameItem pack = null)
+        {
+            bool isPremium = pack != null && pack.identifier == Market.PremiumPack;
+            var drawPool = pack != null && expansions.TryGetValue(pack.identifier, out var dlc) ? dlc.Pool
+                : (pack != null && pack.identifier == Market.Pack151 && sv2aPool != null ? sv2aPool : pool);
+            int expectedCount = isPremium
+                ? (premiumPackConfig?.cardsPerPack > 0 ? premiumPackConfig.cardsPerPack : 5)
+                : 5;
+
+            if (pack != null)
+            {
+                string saved = pack.ReadTagString(PackCardsTag);
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    var parts = saved.Split(',');
+                    if (parts.Length == expectedCount)
+                    {
+                        var restored = new Card[expectedCount];
+                        bool valid = true;
+                        for (int i = 0; i < expectedCount; i++)
+                        {
+                            var found = drawPool.Find(parts[i].Trim());
+                            if(drawPool==pool && found?.Expansion!=null) found=null;
+                            if (found == null) { valid = false; break; }
+                            restored[i] = found;
+                        }
+                        if (valid) return restored;
+                    }
+                }
+            }
+
+            int luck = HealthData.GetLuck();
+            Card[] drawn;
+            if (isPremium)
+            {
+                var weights = premiumPackConfig != null ? premiumPackConfig.ResolveGradeWeights()
+                    : new[] { 0, 0, 3600, 3000, 2000, 1000, 300, 100 };
+                drawn = pool.DrawIndependent(expectedCount, weights, random, luck);
+            }
+            else
+            {
+                _sessionNormalPackCount++;
+                double[] milestone = null;
+                if (_sessionNormalPackCount <= 10000)
+                {
+                    if (_sessionNormalPackCount % 1000 == 0) milestone = MajorMilestoneMultipliers;
+                    else if (_sessionNormalPackCount % 100 == 0) milestone = MinorMilestoneMultipliers;
+                }
+                drawn = drawPool.DrawWithLuck(random, luck, market, league, milestone, pool);
+            }
+
+            if (pack != null && drawn != null && drawn.Length > 0)
+            {
+                string csv = string.Join(",", drawn.Select(c => c.Id));
+                pack.ModifyTag(PackCardsTag, s => s.Enable().SetString(csv), false);
+            }
+            return drawn;
+        }
 
         private Batch Deliver(GameItem selected, int limit)
         {
-            if (!enabled || busy || !Eligible(selected)) { Report("卡包已移走或已锁定。"); return null; }
+            if (!enabled || busy || !Eligible(selected)) { Report(L.Ui("Interaction.locked")); return null; }
             Remember(Holdings());
             busy = true;
             var results = new List<Card>();
@@ -103,12 +169,12 @@ namespace DeepSpaceTCG
                 packs.AddRange(Packs().Where(p => p != selected).Take(limit - 1));
                 foreach (var pack in packs)
                 {
-                    if (!Eligible(pack)) { reason = "物品状态变化，已停止。"; break; }
-                    var draw = DrawOpening();
+                    if (!Eligible(pack)) { reason = L.Ui("Interaction.changed"); break; }
+                    var draw = DrawOpening(pack);
                     if (!Delivery.TryPack(draw, (c, items) => PlaceOwned(Market.Prefix + c.Id, false, items),
                         () => Consume(pack), (GameItem item) => item.Destroy()))
                     {
-                        reason = "空间不足或放置失败，未消耗本包。";
+                        reason = L.Ui("Interaction.full");
                         break;
                     }
                     results.AddRange(draw);
@@ -117,7 +183,7 @@ namespace DeepSpaceTCG
             catch (Exception ex)
             {
                 log.Error(ex.ToString());
-                reason = "开包已停止，请查看 F8。";
+                reason = L.Ui("Interaction.stopped");
             }
             finally { busy = false; }
             if (results.Count==0) { Report(reason); return null; }
@@ -150,24 +216,24 @@ namespace DeepSpaceTCG
         {
             string quantity = "1", cardId = "";
             int destination = 0;
-            var panel = Panel(packs ? "生成 TCG 卡包" : "生成 TCG 单卡");
-            if (!packs) panel.AddInput("card_id，例如 dstcg_049，留空随机", "", s => cardId = s, onTyping: s => cardId = s);
-            panel.AddInput("数量", quantity, s => quantity = s, onTyping: s => quantity = s)
-                .AddDropdown(new[] { "玩家背包", "前柜台（玩家所有）", "当前卖家供货（原生交易）" }, 0, i => destination = i)
-                .AddButton("生成", () => Spawn(packs, cardId.Trim(), quantity, destination))
-                .AddButton("取消", Close).Show();
+            var panel = Panel(packs ? L.Ui("Interaction.packs") : L.Ui("Interaction.cards"));
+            if (!packs) panel.AddInput(L.Ui("Interaction.id"), "", s => cardId = s, onTyping: s => cardId = s);
+            panel.AddInput(L.Ui("Interaction.quantity"), quantity, s => quantity = s, onTyping: s => quantity = s)
+                .AddDropdown(new[] { L.Ui("Interaction.bag"), L.Ui("Interaction.counter"), L.Ui("Interaction.seller") }, 0, i => destination = i)
+                .AddButton(L.Ui("Interaction.spawn"), () => Spawn(packs, cardId.Trim(), quantity, destination))
+                .AddButton(L.Ui("Interaction.cancel"), Close).Show();
         }
 
         private void Spawn(bool packs, string cardId, string quantity, int destination)
         {
             if (!enabled || busy || EmporiumEntry.Instance == null || !PlayerStore.HasInstance) return;
             if (!int.TryParse(quantity, out int count) || count < 1 || count > 100)
-            { Report("每次请输入 1 至 100。"); return; }
+            { Report(L.Ui("Interaction.range")); return; }
             var card = pool.Find(cardId);
-            if (!packs && cardId.Length > 0 && card == null) { Report("找不到该 card_id。"); return; }
+            if (!packs && cardId.Length > 0 && card == null) { Report(L.Ui("Interaction.unknown")); return; }
             var store = PlayerStore.Instance;
             if (destination == 2 && store.currentClientInstance?.GetClientBlueprint()?.IsClientSelling() != true)
-            { Report("请等到有顾客来出售商品。"); return; }
+            { Report(L.Ui("Interaction.wait")); return; }
 
             int done = 0;
             for (; done < count; done++)
@@ -191,7 +257,7 @@ namespace DeepSpaceTCG
                 }
             }
             if (!packs && destination != 2) Remember(Holdings());
-            Report($"生成 {done}/{count} 件。" + (done < count ? "剩余商品未能放入目标位置。" : ""));
+            Report(L.F("Interaction.done",done,count) + (done < count ? L.Ui("Interaction.remaining") : ""));
         }
     }
 }

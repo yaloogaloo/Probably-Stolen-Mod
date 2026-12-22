@@ -76,11 +76,10 @@ namespace DeepSpaceTCG
         private static void RestoreBinder(GameItem book)
         {
             book.SetShape(new GridShapeBuilder(4,3).SetDataFill(1).Build());
-            book.name="宝可梦卡册";
-            book.shortDescription="拖入实体卡牌即可自动收录与叠放；右键使用打开活页卡册（Ctrl+B）。";
+            book.name=L.Ui("Binder.title");
+            book.shortDescription=L.Ui("Binder.help");
             book.RemoveAllGameItemType();
-            book.SetType(TypeHelper.TOOL);
-            book.SetGameItemType(TypeHelper.TOOL);
+            book.DisableTag(TypeHelper.TOOL, false);
             book.DisableTag(ContainerHelper.CONTAINER_TAG, false);
             book.SetValue(Album.EmptyValue);
         }
@@ -98,12 +97,12 @@ namespace DeepSpaceTCG
         }
 
         internal const string MentorId="deep_space_tcg.mentor_binder";
-        internal const string NoteTitle="导师笔记：宝可梦卡牌";
-        internal const string NoteBody=
-            "每周末都会举行决斗者大赛，大赛的结果将会在周一早上公布，你可以从报纸上看到。大赛的奖金虽然你拿不到，但是大赛的结果会影响卡牌的价格，冠军使用的卡牌一般都会成为热门卡而价格暴涨，而失败者的卡牌通常都会价格暴跌。\n\n"+
-            "决斗者委员会每周都会公布禁卡表，禁卡不允许使用，因此没有决斗者会买，但是收藏家却偏好，往往愿意出大价钱。\n\n"+
-            "有一些情怀党愿意花大价钱买他们喜欢的卡牌。\n\n"+
-            "每周一卡牌商人都会上门出货，记得克制，不要全拿来买卡牌了，买之前记得喷香水。";
+        internal static string NoteTitle=>L.Ui("Binder.noteTitle");
+        internal static string NoteBody=>
+            L.Ui("Binder.note1")+
+            L.Ui("Binder.note2")+
+            L.Ui("Binder.note3")+
+            L.Ui("Binder.note4");
 
         private bool BinderGiven => ModHelper.GetModDataBool(id,"binder_gifted",false);
         private bool NoteGiven => ModHelper.GetModDataBool(id,"mentor_note_gifted",false);
@@ -153,7 +152,7 @@ namespace DeepSpaceTCG
                 var items=GiftItems(store);
                 if(!BinderGiven && Intro.AlreadyReceived(legacy,BinderGiven,OwnsBinder(items))) MarkBinder();
                 if(MentorStarted && !NoteGiven && items.Any(i=>i?.identifier=="tutorial_page" &&
-                    i.ReadTagString("TUTORIAL_PAGE_TITLE")==NoteTitle && GeneralHelper.IsItemEffectivelyOwned(i)))
+                    LocalizationManager.IsNote(i.ReadTagString("TUTORIAL_PAGE_TITLE")) && GeneralHelper.IsItemEffectivelyOwned(i)))
                     ModHelper.SetModDataBool(id,"mentor_note_gifted",true);
             }
             UpdateGiftStatus();
@@ -196,7 +195,7 @@ namespace DeepSpaceTCG
                     ModHelper.SetModDataBool(id,"mentor_binder_event_started",true);
                     pendingBinder=true;
                     TryGiveBinder();
-                    if(pendingBinder) Report("导师已留下赠品。请在谈判柜台或背包腾出空位，未放下的物品会自动补发。");
+                    if(pendingBinder) Report(L.Ui("Binder.pending"));
                 }
                 finally { player.DismissCurrentClient(false,true,true); }
             });
@@ -245,7 +244,7 @@ namespace DeepSpaceTCG
         {
             if(!PlayerStore.HasInstance || EmporiumEntry.Instance==null) return;
             ResumeBinder();
-            if(MentorDone) { Report("已领取或已持有卡册，不重复赠送。"); return; }
+            if(MentorDone) { Report(L.Ui("Binder.delivered")); return; }
             if(pendingBinder) { TryGiveBinder(); return; }
             var manager=PlayerStore.Instance.storeClientManager;
             if(manager!=null) ArrangeIntro(manager);

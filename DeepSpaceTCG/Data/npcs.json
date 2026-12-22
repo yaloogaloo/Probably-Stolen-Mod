@@ -1,0 +1,66 @@
+[
+  {
+    "id": "Merchant",
+    "group": "card_dealer",
+    "weekly_weight": [
+      1,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ],
+    "name_key": "merchant.name",
+    "dialogues_key": "merchant_greeting"
+  },
+  {
+    "id": "Citizen",
+    "group": "other_npc",
+    "daily_rate": 0.15,
+    "name_key": "citizen.name",
+    "dialogues_key": "buyer_prefix"
+  },
+  {
+    "id": "Fighter",
+    "group": "other_npc",
+    "daily_rate": 0.135,
+    "name_key": "fighter.name",
+    "dialogues_key": "buyer_fighter"
+  },
+  {
+    "id": "Fan",
+    "group": "other_npc",
+    "daily_rate": 0.135,
+    "name_key": "fan.name",
+    "dialogues_key": "buyer_fan"
+  },
+  {
+    "id": "Duelist",
+    "group": "other_npc",
+    "daily_rate": 0.105,
+    "name_key": "duelist.name",
+    "dialogues_key": "duelist_greeting"
+  },
+  {
+    "id": "Collector",
+    "group": "other_npc",
+    "daily_rate": 0.25,
+    "name_key": "collector.name",
+    "dialogues_key": "buyer_collector"
+  },
+  {
+    "id": "Bankrupt",
+    "group": "other_npc",
+    "daily_rate": 0.09,
+    "name_key": "bankrupt.name",
+    "dialogues_key": "bankrupt_greeting"
+  },
+  {
+    "id": "Hoarder",
+    "group": "other_npc",
+    "daily_rate": 0.12,
+    "name_key": "hoarder.name",
+    "dialogues_key": "buyer_hoarder"
+  }
+]

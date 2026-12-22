@@ -22,7 +22,6 @@ namespace DeepSpaceTCG
             filter=new Album.Filter();
             profiles.Clear();
             ResetTournamentUI();
-            tournamentDeck.Clear();
             league = new League();
         }
 
@@ -34,11 +33,15 @@ namespace DeepSpaceTCG
             if (league.result?.number == 0) league.result = null;
             if (league.current?.number == 0) league.current = null;
             if (league.agenda?.day != Today) profiles.Clear();
+            league.ConvertPrepayment(Today);
             league.Sync(Today, false, pool);
             PayAndSave();
             RegisterWildeFavor();
+            RegisterPremiumMerchantFavor();
+            EnsurePremiumMerchantService();
             LoadAlbum();
-            LoadTournamentDeck();
+            SyncExistingCommissions();
+            RetryDelivery();
             RefreshMarket();
             // An old save may restore a queue without a TCG agenda or GenerateClient.
             var player=PlayerStore.HasInstance ? PlayerStore.Instance : null;
@@ -61,7 +64,6 @@ namespace DeepSpaceTCG
             PayAndSave();
             profiles.Clear();
             ResetTournamentUI();
-            tournamentDeck.Clear();
         }
 
         private void PayAndSave()
@@ -87,12 +89,12 @@ namespace DeepSpaceTCG
             ShowLeague();
         }
 
-        private string CardName(string key) => pool.Find(key)?.Name ?? key;
+        private string CardName(string key) => pool.Find(key)?.DisplayName ?? key;
         private string Core(Player p) => CardName(p.deck.OrderByDescending(k => CardPool.Rank(pool.Find(k))).First());
         private string ShownDeck(Player p)
         {
             string name=p.deckName ?? Core(p);
-            return name=="自组参赛卡组" ? "自组卡组盒" : name;
+            return name=="自组参赛卡组" ? L.Ui("League.playerDeck") : L.Deck(name);
         }
 
         private void Bet(int week, int choice, string amount)
@@ -100,27 +102,27 @@ namespace DeepSpaceTCG
             if (!enabled || league.current?.number != week || !int.TryParse(amount, out int stake) ||
                 league.outstanding != 0 || !league.current.PlaceBet(Today, choice, stake, PlayerStore.Instance.GetCash()))
             {
-                ShowLeague("未下注，请检查余额、金额和截止日。");
+                ShowLeague(L.Ui("LeagueIntegration.invalid"));
                 return;
             }
             ModHelper.AddCredit(-stake, false);
             SaveLeague();
-            ShowLeague("已扣除本金，周日夜间结算。");
+            ShowLeague(L.Ui("LeagueIntegration.paid"));
         }
 
         private void ShowLeague() => ShowLeague("");
         private void ShowLeague(string note)
         {
-            if (league.current == null || league.agenda == null) { Report("进入店铺后查看周赛。"); return; }
+            if (league.current == null || league.agenda == null) { Report(L.Ui("LeagueIntegration.enter")); return; }
             var week = league.current;
             int weekday = (Today - 1) % 7;
-            var window = CustomUIManager.Window(WeeklyId, $"深空 TCG 周刊    第 {week.number} 期 · 周{"一二三四五六日"[weekday]}",
+            var window = CustomUIManager.Window(WeeklyId, L.F("LeagueIntegration.title",week.number,L.Ui("day."+weekday)),
                 CustomUIManager.LAYER_PAPER).SetSize(580, 470).Center().SetDraggable(true).SetCloseOnEscape(true)
                 .BeginScroll(365);
             if (note.Length > 0) window.AddLabel(note);
             var result = league.result;
-            window.AddHeader("01   决斗大赛战报");
-            if (result == null) window.AddLabel("创刊首战尚未结束，周日夜间开奖。");
+            window.AddHeader(L.Ui("LeagueIntegration.results"));
+            if (result == null) window.AddLabel(L.Ui("LeagueIntegration.awaiting"));
             else
             {
                 int total = result.order.Length;
@@ -129,49 +131,49 @@ namespace DeepSpaceTCG
                     int idx = result.order[rank];
                     var player = result.players[idx];
                     string record = (result.wins != null && idx < result.wins.Length)
-                        ? $"（{result.wins[idx]}胜{total - 1 - result.wins[idx]}负）" : "";
-                    window.AddLabel($"{rank+1}   {player.name}{record}   ·   {ShownDeck(player)}");
+                        ? L.F("LeagueIntegration.record",result.wins[idx],total - 1 - result.wins[idx]) : "";
+                    window.AddLabel($"{rank+1}   {LocalizationManager.PlayerName(player.name)}{record}   ·   {ShownDeck(player)}");
                     if (rank == 0 || rank == total - 1)
-                        window.AddLabel((rank==0?"冠军阵容   ":"垫底阵容   ")+
-                            (string.IsNullOrEmpty(player.summary)?string.Join("、",player.deck.Select(CardName)):player.summary));
+                        window.AddLabel((rank==0?L.Ui("LeagueIntegration.winner"):L.Ui("LeagueIntegration.last"))+
+                            (string.IsNullOrEmpty(player.summary)?string.Join("、",player.deck.Select(CardName)):L.Deck(player.summary)));
                 }
-                if (result.stake > 0) window.AddLabel($"上期下注 {result.stake}   奖金 {result.paid}");
+                if (result.stake > 0) window.AddLabel(L.F("LeagueIntegration.bet",result.stake,result.paid));
             }
-            window.AddHeader("02   本周赛制");
-            window.AddLabel("固定 8 人单循环 AI 实战（玩家报名则为 9 人）。第 1 名抽 10 张热门卡与 2 张禁卡，最后一名抽 10 张冷门卡。");
+            window.AddHeader(L.Ui("LeagueIntegration.rules"));
+            window.AddLabel(L.Ui("LeagueIntegration.format"));
             void Listing(Status status, string label)
             {
-                var names = pool.Cards.Where(c => league.StatusOf(c,pool) == status).Select(c => c.Name).Distinct().ToArray();
+                var names = pool.Cards.Where(c => league.StatusOf(c,pool) == status).Select(c => c.DisplayName).Distinct().ToArray();
                 window.AddLabel($"{label}  ×{market.Premium(status)/10000m:0.0#}    " +
-                    (names.Length == 0 ? "暂无" : string.Join("、", names)));
+                    (names.Length == 0 ? L.Ui("LeagueIntegration.empty") : string.Join("、", names)));
             }
-            if(result?.banned?.Length>0) Listing(Status.Banned,"上期禁卡");
-            window.AddHeader("03   本周行情速览");
-            Listing(Status.Hot, "涨价榜 · 冠军热门");
-            Listing(Status.Cold, "跌价榜 · 垫底冷门");
-            window.AddHeader("04   下周预告 / 下注");
-            window.AddLabel("本周日决出下期榜单。每周一注，周五截止，赔率含本金。");
+            if(result?.banned?.Length>0) Listing(Status.Banned,L.Ui("LeagueIntegration.bans"));
+            window.AddHeader(L.Ui("LeagueIntegration.market"));
+            Listing(Status.Hot, L.Ui("LeagueIntegration.hot"));
+            Listing(Status.Cold, L.Ui("LeagueIntegration.cold"));
+            window.AddHeader(L.Ui("LeagueIntegration.next"));
+            window.AddLabel(L.Ui("LeagueIntegration.cutoff"));
             bool open = weekday < 5 && week.stake == 0 && !week.Settled;
             string amount = "10";
-            if (open) window.AddInput("下注金额（Credits）", amount, v => amount = v, onTyping: v => amount = v);
-            else window.AddLabel(week.stake > 0 ? $"已投 {week.players[week.pick].name}   {week.stake} Credits" : "已封盘");
+            if (open) window.AddInput(L.Ui("LeagueIntegration.amount"), amount, v => amount = v, onTyping: v => amount = v);
+            else window.AddLabel(week.stake > 0 ? L.F("LeagueIntegration.placed",LocalizationManager.PlayerName(week.players[week.pick].name),week.stake) : L.Ui("LeagueIntegration.closed"));
             for (int i = 0; i < week.players.Length; i++)
             {
                 int choice = i;
                 var p = week.players[i];
-                string text = $"{p.name}    {ShownDeck(p)}    ×{Week.Odds}";
-                if (open) window.AddButton("下注  ·  " + text, () => Bet(week.number, choice, amount));
+                string text = $"{LocalizationManager.PlayerName(p.name)}    {ShownDeck(p)}    ×{Week.Odds}";
+                if (open) window.AddButton(L.Ui("LeagueIntegration.betButton") + text, () => Bet(week.number, choice, amount));
                 else window.AddLabel(text);
-                window.AddLabel($"{p.archetype}  ·  强度 {p.weight:0.00}   {p.summary}");
+                window.AddLabel(L.F("LeagueIntegration.strength",L.Deck(p.archetype),p.weight,L.Deck(p.summary)));
             }
-            window.AddHeader("05   花边短讯");
-            window.AddLabel("今日到店计划   " + (league.agenda.visits.Length==0?"暂无":string.Join("、", league.agenda.visits.Select(v => v.Name))));
+            window.AddHeader(L.Ui("LeagueIntegration.news"));
+            window.AddLabel(L.Ui("LeagueIntegration.today") + (league.agenda.visits.Length==0?L.Ui("LeagueIntegration.empty"):string.Join("、", league.agenda.visits.Select(v => v.Name))));
             window.AddLabel(league.agenda.visits.Any(v => v.role == Role.Merchant)
                 ? dialogues.weekly_merchant_here : dialogues.weekly_merchant_away);
-            window.AddLabel(tempTestMode ? $"验收模式 · 商人每包 {MerchantPrice}，提高开包爆率。" :
-                $"未拆封卡包固定市价 {market.PackPrice}，各类买家均收。");
-            window.End().BeginRow().AddButton("打开卡册  Ctrl+B", ShowAlbum)
-                .AddButton("收起周刊", () => CustomUIManager.Instance.CloseWindow(WeeklyId)).End().Show();
+            window.AddLabel(tempTestMode ? L.F("LeagueIntegration.test",MerchantPrice) :
+                L.F("LeagueIntegration.price",market.PackPrice));
+            window.End().BeginRow()
+                .AddButton(L.Ui("LeagueIntegration.close"), () => CustomUIManager.Instance.CloseWindow(WeeklyId)).End().Show();
         }
 
         [HarmonyPatch(typeof(EmporiumEntry), "Update")]
@@ -181,13 +183,12 @@ namespace DeepSpaceTCG
             {
                 if (Active == null || !PlayerStore.HasInstance) return;
                 Active.TickPresentation();
-                Active.UpdateWallSlot();
+                Active.TickTournament();
                 Active.RetryNotice();
                 if (Active.pendingBinder) Active.TryGiveBinder();
                 if (Active.playing!=null || KeyBindHelper.SuppressHotkeys) return;
                 if (!(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) return;
                 if (Input.GetKeyDown(KeyCode.J)) Active.ShowLeague();
-                if (Input.GetKeyDown(KeyCode.B)) Active.ShowAlbum();
             }
         }
     }

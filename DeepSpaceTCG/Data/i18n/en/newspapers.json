@@ -1,0 +1,17 @@
+{
+  "section": "TCG News",
+  "signature": "— Card Committee",
+  "folio": "Page 3 | 3",
+  "open": "▶ TCG News",
+  "back": "◀ Back",
+  "champion.title": "Last week's champion",
+  "champion.body": "Congratulations to {champion_name[0]} on winning the tournament!",
+  "champion.body.empty": "The first champion will be announced on Sunday!",
+  "ban.title": "Bans",
+  "ban.body": "The committee has banned {banned[0]} and {banned[1]}.",
+  "ban.body.single": "The committee has banned {banned[0]}.",
+  "ban.body.empty": "The first ban list will appear on Monday.",
+  "market.title": "Card prices",
+  "market.body": "{champion_name}'s {champion[0]} is up. {underdog[0]} and {underdog[1]} are down.",
+  "market.body.empty": "Prices will update on Monday."
+}

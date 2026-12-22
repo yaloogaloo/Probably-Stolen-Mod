@@ -38,7 +38,7 @@ namespace DeepSpaceTCG
             return ((1-w)/2,(1-h)/2,w,h);
         }
 
-        private static bool Valid(string path)
+        internal static bool Valid(string path)
         {
             if(path.Contains(":") || path.Contains("..") || path.Contains("//") || path.Contains("\\")) return false;
             return path.EndsWith(".png",StringComparison.OrdinalIgnoreCase) ||

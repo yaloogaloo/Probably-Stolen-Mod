@@ -11,6 +11,7 @@ namespace DeepSpaceYGO
         private const string PriceTag = "deep_space_ygo.price";
         private const string DayTag = "deep_space_ygo.day";
         internal const string PackSkinTag = "deep_space_ygo.pack_skin";
+        internal const string RankTag = "deep_space_ygo.rank";
         internal static Entry Active;
         private string id;
         private ModLog log;
@@ -84,6 +85,7 @@ namespace DeepSpaceYGO
             if (TypeHelper.MAJOR_TYPES_LIST != null && !TypeHelper.MAJOR_TYPES_LIST.Contains(Category))
                 TypeHelper.MAJOR_TYPES_LIST.Add(Category);
             Active = this;
+            YgoFoilFx.BindTuningOwner(id);
             ModHook.OnGameLoadedInit += ResetSession;
             ModHook.OnGameLoadedLate += StartMarket;
             ModHook.OnGoingSleepEarly += FinishDay;
@@ -180,10 +182,23 @@ namespace DeepSpaceYGO
             return string.IsNullOrEmpty(s) ? "pack_01" : s;
         }
 
+        internal Card ResolveCard(GameItem item)
+        {
+            if (item?.identifier == null || !catalog.TryGetValue(item.identifier, out var baseCard) || baseCard == null)
+                return null;
+            if (item.IsTag(RankTag))
+            {
+                int rank = item.GetTagReadonly(RankTag).GetInt();
+                if (baseCard.AllowsRank(rank)) return baseCard.AsPrinted(rank);
+            }
+            return baseCard;
+        }
+
         internal GameItem Configure(GameItem item, Card card)
         {
             item.SetStack(1);
             item.mayStackItemFunc = (a, b) => false;
+            item.RemoveAllGameItemType();
             item.SetType(Category);
             item.SetGameItemType(Category);
             if(card!=null && CardPool.Rank(card)>=4) item.SetGameItemType(TypeHelper.LUXURY_ITEM);
@@ -196,27 +211,34 @@ namespace DeepSpaceYGO
             }
             else
             {
-                CommonTooltipHelper.AddUniqueTypeTooltip(item, card.DisplayRarity);
+                int rank = CardPool.Rank(card);
+                if (rank >= 0) item.ModifyTag(RankTag, state => state.Enable().SetInt(rank), false);
+                string cat = string.IsNullOrEmpty(card.Category) ? "效果" : card.Category;
+                CommonTooltipHelper.AddUniqueTypeTooltip(item, $"{card.DisplayRarity} · {cat}");
                 item.mayActivateSlotItemFunc = (c, inv, slot) => enabled && playing == null;
                 item.canActivateSlotItemFunc = item.mayActivateSlotItemFunc;
-                item.onActivateSlotItemFunc = (c, inv, slot) => ShowCardZoom(card);
+                item.onActivateSlotItemFunc = (c, inv, slot) => ShowCardZoom(ResolveCard(c) ?? card);
             }
             item.onLoaded = restored =>
             {
+                var resolved = card == null ? null : (ResolveCard(restored) ?? card);
                 CardPackShape(restored);
-                if (card != null)
+                if (resolved != null)
                 {
-                    restored.SetSprite(id, EnsureCardItemSprite(card));
-                    CommonTooltipHelper.AddUniqueTypeTooltip(restored, card.DisplayRarity);
+                    restored.SetSprite(id, EnsureCardItemSprite(resolved));
+                    string cat = string.IsNullOrEmpty(resolved.Category) ? "效果" : resolved.Category;
+                    CommonTooltipHelper.AddUniqueTypeTooltip(restored, $"{resolved.DisplayRarity} · {cat}");
+                    restored.onActivateSlotItemFunc = (c, inv, slot) => ShowCardZoom(ResolveCard(c) ?? resolved);
                 }
                 else
                 {
                     string skin = restored.ReadTagString(PackSkinTag);
                     restored.SetSprite(id, string.IsNullOrEmpty(skin) ? "pack_01" : skin);
                 }
+                restored.RemoveAllGameItemType();
                 restored.SetGameItemType(Category);
-                if(card!=null && CardPool.Rank(card)>=4) restored.SetGameItemType(TypeHelper.LUXURY_ITEM);
-                Refresh(restored, card);
+                if(resolved!=null && CardPool.Rank(resolved)>=4) restored.SetGameItemType(TypeHelper.LUXURY_ITEM);
+                Refresh(restored, resolved);
             };
             Refresh(item, card);
             return item;
@@ -244,13 +266,15 @@ namespace DeepSpaceYGO
             item.SetValue(price);
             if (card == null)
             {
-                item.shortDescription = $"固定市价 {price} · 上层区卡牌收集党除外\n内含 5 张随机中文卡牌，右键使用即可拆包。";
+                item.shortDescription = "传说只要开到了红碎就可以卖掉卡离开下城区，但是白色的爆率不由得让人怀疑，里面真的塞了金卡吗？";
                 item.flavorText = "";
             }
             else
             {
                 string trend = CardTooltip.TrendTag(status);
-                CommonTooltipHelper.AddUniqueTypeTooltip(item, trend != null ? $"{card.DisplayRarity} · {trend}" : card.DisplayRarity);
+                string cat = string.IsNullOrEmpty(card.Category) ? "效果" : card.Category;
+                string tagText = $"{card.DisplayRarity} · {cat}";
+                CommonTooltipHelper.AddUniqueTypeTooltip(item, trend != null ? $"{tagText} · {trend}" : tagText);
                 item.shortDescription = "";
                 item.flavorText = card.Description ?? "";
             }
@@ -265,7 +289,8 @@ namespace DeepSpaceYGO
                 builder.AddLine(line.text,true,line.color);
                 return;
             }
-            if (catalog.TryGetValue(item.identifier, out Card card) && card != null)
+            var card = ResolveCard(item);
+            if (card != null)
                 CardTooltip.AppendEntityLines(builder, card, league.StatusOf(card,pool));
         }
         private void Audit()
@@ -303,8 +328,9 @@ namespace DeepSpaceYGO
             foreach (var item in all)
             {
                 if (item == null || !visited.Add(item) || item.identifier == null) continue;
-                if (catalog.TryGetValue(item.identifier, out Card card))
+                if (catalog.ContainsKey(item.identifier))
                 {
+                    var card = ResolveCard(item);
                     Refresh(item, card);
                     if (card != null)
                     {

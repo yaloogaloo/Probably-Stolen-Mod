@@ -1,0 +1,16 @@
+{
+  "packId": "deep_space_tcg.premium_booster",
+  "cardsPerPack": 5,
+  "tokenCost": 1,
+  "referencePrice": 25000,
+  "weights": {
+    "C": 0,
+    "U": 0,
+    "R": 5840,
+    "RR": 2480,
+    "AR": 970,
+    "SR": 505,
+    "SAR": 130,
+    "UR": 75
+  }
+}

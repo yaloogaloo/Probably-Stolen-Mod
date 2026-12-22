@@ -24,6 +24,35 @@ namespace DeepSpaceYGO
 
         public string Save() => string.Join("\n", Known.OrderBy(x => x, StringComparer.Ordinal));
 
+        public static string PrintKey(string cardId, int rank) =>
+            rank >= 0 ? $"{cardId}@{rank}" : cardId;
+
+        public static string PrintKey(Card card) =>
+            card == null ? "" : PrintKey(card.Id, CardPool.Rank(card));
+
+        public static string BaseId(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "";
+            int at = key.IndexOf('@');
+            return at > 0 ? key.Substring(0, at) : key;
+        }
+
+        public static Card ResolveKey(CardPool pool, string key)
+        {
+            if (pool == null || string.IsNullOrEmpty(key)) return null;
+            int at = key.IndexOf('@');
+            if (at > 0)
+            {
+                string cid = key.Substring(0, at);
+                var baseCard = pool.Find(cid);
+                if (baseCard == null) return null;
+                if (int.TryParse(key.Substring(at + 1), out int rank) && baseCard.AllowsRank(rank))
+                    return baseCard.AsPrinted(rank);
+                return baseCard;
+            }
+            return pool.Find(key);
+        }
+
         readonly List<string> order=new List<string>();
         public int Sequence(string key)=>order.IndexOf(key);
         public void RestoreStored(string data)
@@ -41,7 +70,7 @@ namespace DeepSpaceYGO
                 {
                     if(!Stored.ContainsKey(cid)) order.Add(cid);
                     Stored[cid] = cnt;
-                    Known.Add(cid);
+                    Known.Add(BaseId(cid));
                 }
             }
         }
@@ -52,7 +81,7 @@ namespace DeepSpaceYGO
         public int AddStored(string cardId, int delta = 1)
         {
             if (string.IsNullOrEmpty(cardId) || delta <= 0) return 0;
-            Known.Add(cardId);
+            Known.Add(BaseId(cardId));
             Stored.TryGetValue(cardId, out int cur);
             int next = cur + delta;
             if(cur==0) order.Add(cardId);
@@ -60,6 +89,9 @@ namespace DeepSpaceYGO
             Stored[cardId] = next;
             return next;
         }
+
+        public int AddStored(Card card, int delta = 1) =>
+            card == null ? 0 : AddStored(PrintKey(card), delta);
 
         public bool TakeOneStored(string cardId)
         {
@@ -70,7 +102,28 @@ namespace DeepSpaceYGO
             return true;
         }
 
+        bool MatchesLegacyKey(Card card) =>
+            card != null && Stored.ContainsKey(card.Id) &&
+            (pricedPool == null || CardPool.Rank(pricedPool.Find(card.Id)) == CardPool.Rank(card));
+
+        public bool TakeOneStored(Card card)
+        {
+            if (card == null) return false;
+            string pk = PrintKey(card);
+            if (TakeOneStored(pk)) return true;
+            return pk != card.Id && MatchesLegacyKey(card) && TakeOneStored(card.Id);
+        }
+
         public int StoredCount(string cardId) => Stored.TryGetValue(cardId, out int c) ? c : 0;
+
+        public int StoredCount(Card card)
+        {
+            if (card == null) return 0;
+            string pk = PrintKey(card);
+            int count = StoredCount(pk);
+            if (pk != card.Id && MatchesLegacyKey(card)) count += StoredCount(card.Id);
+            return count;
+        }
         public int TotalStored => Stored.Values.Sum();
 
         public const long EmptyValue=150;
@@ -89,11 +142,11 @@ namespace DeepSpaceYGO
             long sum=0;
             foreach(var id in order)
             {
-                var card=pool.Find(id);
+                var card=ResolveKey(pool,id);
                 if(card==null) continue;
                 var status=league.StatusOf(card,pool);
                 int factor=market.Premium(status);
-                var row=new Row(card,Stored[id],true,status,factor,market.Price(card,factor));
+                var row=new Row(card,Stored[id],true,status,factor,market.Price(card,factor),id);
                 rows.Add(row);
                 sum+=Math.Min(row.Value,long.MaxValue-EmptyValue-sum);
             }
@@ -117,7 +170,9 @@ namespace DeepSpaceYGO
             var key=(filter.Grade,filter.Type,filter.Ownership,filter.Trend,filter.Sort,filter.Descending);
             if(!views.TryGetValue(key,out var rows))
                 views[key]=rows=filter.Apply(held,Sequence);
-            return rows;
+            string query=(filter.Search??"").Trim();
+            if(query.Length==0) return rows;
+            return rows.Where(r=>r.Card.Name!=null && r.Card.Name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
         }
         public static string ValueLabel(long total) =>
             "总价值："+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
@@ -132,7 +187,18 @@ namespace DeepSpaceYGO
 
         public Row[] Snapshot(CardPool pool, IEnumerable<Card> owned, Market market, League league)
         {
-            var counts = owned==null ? Stored : owned.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Count());
+            Dictionary<string, int> counts;
+            if (owned == null)
+            {
+                counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var kv in Stored)
+                {
+                    string cid = BaseId(kv.Key);
+                    counts.TryGetValue(cid, out int cur);
+                    counts[cid] = cur + kv.Value;
+                }
+            }
+            else counts = owned.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Count());
             return pool.Cards.Select(c =>
             {
                 counts.TryGetValue(c.Id, out int count);
@@ -145,14 +211,15 @@ namespace DeepSpaceYGO
         internal sealed class Row
         {
             public readonly Card Card;
+            public readonly string StorageKey;
             public readonly int Count, Factor, Price;
             public readonly Status Status;
             public readonly bool Known;
             public string TooltipText() => CardTooltip.BuildRichText(Card, Status, Price);
             public long Value => (long)Count * Price;
-            public Row(Card card, int count, bool known, Status status, int factor, int price)
+            public Row(Card card, int count, bool known, Status status, int factor, int price, string storageKey = null)
             {
-                Card = card; Count = count; Known = known; Status = status; Factor = factor; Price = price;
+                Card = card; StorageKey = storageKey ?? PrintKey(card); Count = count; Known = known; Status = status; Factor = factor; Price = price;
             }
         }
 
@@ -160,20 +227,21 @@ namespace DeepSpaceYGO
         {
             public int Grade, Type=0, Ownership=0, Trend=0, Sort, Page;
             public bool Descending;
+            public string Search = "";
             public const int PageSize = 18;
-            public static readonly string[] Types = { "全部属性", "草", "火", "水", "雷", "超", "斗", "恶", "钢", "龙", "无" };
+            public static readonly string[] Types = { "全部", "通常", "效果", "仪式", "融合", "同调", "超量", "灵摆", "连接", "魔法", "陷阱" };
 
             public Row[] Apply(IEnumerable<Row> source, Func<string,int> sequence=null)
             {
                 var rows = source.Where(r =>
                     (Grade == 0 || CardPool.Rank(r.Card) == Grade - 1) &&
-                    (Type == 0 || r.Card.Type == Types[Type]) &&
+                    (Type == 0 || string.Equals(r.Card.Category, Types[Type], StringComparison.Ordinal)) &&
                     (Ownership == 0 || (Ownership == 1 ? r.Count > 0 : r.Count == 0)) &&
                     (Trend == 0 || (int)r.Status == Trend));
                 if (Sort == 0)
                     return (Descending ? rows.OrderByDescending(r => r.Card.Id, StringComparer.Ordinal)
                         : rows.OrderBy(r => r.Card.Id, StringComparer.Ordinal)).ToArray();
-                int Key(Row r) => Sort == 1 ? CardPool.Rank(r.Card) : Sort == 2 ? r.Price : sequence?.Invoke(r.Card.Id) ?? 0;
+                int Key(Row r) => Sort == 1 ? CardPool.Rank(r.Card) : Sort == 2 ? r.Price : sequence?.Invoke(r.StorageKey) ?? 0;
                 return (Descending ? rows.OrderByDescending(Key) : rows.OrderBy(Key))
                     .ThenBy(r => r.Card.Id, StringComparer.Ordinal).ToArray();
             }
@@ -247,7 +315,34 @@ namespace DeepSpaceYGO
             }
             return (flip,reveal);
         }
-        public static string Cue(int peak) => peak<2?"paper":peak<4?"chime":peak<6?"rise":"bloom";
+        internal static (bool flip,int reveal) Crossed(float before,float now,int[] ranks,float[] flipStarts)
+        {
+            if (flipStarts == null || flipStarts.Length < ranks.Length) return Crossed(before, now, ranks);
+            bool flip=false;
+            int reveal=-1;
+            for(int i=0;i<ranks.Length;i++)
+            {
+                float start=flipStarts[i];
+                if(before<start && now>=start) flip=true;
+                float fBefore=Math.Min(1f,Math.Max(0f,(before-start)/.26f));
+                float fNow=Math.Min(1f,Math.Max(0f,(now-start)/.26f));
+                if(fBefore<.5f && fNow>=.5f && (reveal<0 || ranks[i]>ranks[reveal])) reveal=i;
+            }
+            return (flip,reveal);
+        }
+        public static string Cue(int peak)
+        {
+            if (peak < 2) return "paper";
+            switch (peak)
+            {
+                case 2: return "chime";
+                case 3: return "chime_rr";
+                case 4: return "rise";
+                case 5: return "rise_sr";
+                case 6: return "bloom";
+                default: return "bloom_ur";
+            }
+        }
     }
 
     internal static class RevealTiming

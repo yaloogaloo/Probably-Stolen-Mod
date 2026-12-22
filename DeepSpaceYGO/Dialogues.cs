@@ -13,6 +13,7 @@ namespace DeepSpaceYGO
         public string buyer_fighter = "我预算是 {budget}。有什么好卡吗？如果是冠军卡我愿意多加钱哦";
         public string buyer_fan = "你这里有「{favorite}」吗？只要是它的卡，我愿意加钱。其他卡也可以看看，我预算是 {budget}。";
         public string buyer_collector = "我只收集银字及以上的稀有卡，如果你这里有禁卡我也愿意高价收。";
+        public string buyer_specialist = "我有{budget}预算，我只买{category}卡";
         public string weekly_merchant_here = "商人的货舱已到港，今天进店可无限补货。";
         public string weekly_merchant_away = "今日没有卡包专船靠港，周一固定补货。";
 
@@ -37,6 +38,7 @@ namespace DeepSpaceYGO
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_fighter)) book.buyer_fighter = parsed.buyer_fighter;
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_fan)) book.buyer_fan = parsed.buyer_fan;
                 if (!string.IsNullOrWhiteSpace(parsed.buyer_collector)) book.buyer_collector = parsed.buyer_collector;
+                if (!string.IsNullOrWhiteSpace(parsed.buyer_specialist)) book.buyer_specialist = parsed.buyer_specialist;
                 if (!string.IsNullOrWhiteSpace(parsed.weekly_merchant_here)) book.weekly_merchant_here = parsed.weekly_merchant_here;
                 if (!string.IsNullOrWhiteSpace(parsed.weekly_merchant_away)) book.weekly_merchant_away = parsed.weekly_merchant_away;
             }
@@ -50,6 +52,10 @@ namespace DeepSpaceYGO
         public string FormatBuyer(int budget, Role role, string favorite)
         {
             if(role==Role.Collector) return buyer_collector.Replace("{budget}",budget.ToString());
+            if(role==Role.Specialist)
+                return buyer_specialist
+                    .Replace("{budget}", budget.ToString())
+                    .Replace("{category}", Visit.FormatCategoryFull(favorite));
             string body = role switch
             {
                 Role.Fighter => buyer_fighter,

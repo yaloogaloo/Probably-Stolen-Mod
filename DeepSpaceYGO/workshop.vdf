@@ -3,11 +3,11 @@
 	"appid"		"4348910"
 	"publishedfileid"		"3858838507"
 	"contentfolder"		"D:\\project\\modder\\Probably Stolen\\DeepSpaceYGO\\package\\deep_space_ygo"
-	"previewfile"		"D:\\Temp\\deep_space_ygo_workshop_preview.jpg"
+	"previewfile"		"D:\\project\\modder\\Probably Stolen\\DeepSpaceYGO\\deep_space_ygo_workshop_preview.jpg"
 	"visibility"		"0"
 	"title"		"深空决斗场 / DeepSpaceYGO"
 	"description"		"可以在空间站做一个游戏王卡贩子，开卡包，收藏稀有卡。
 
 作者：自由的海鸥"
-	"changenote"		"v0.1.13: 正式掉率；25th金碎/GR；全卡银碎红碎金碎碎闪。"
+	"changenote"		"v0.1.41 更新：1. 大幅优化卡包出率曲线，提升银字、面闪至金碎各档位出货体验（单包平均期望收益调整至约 120¢）；2. 优化卡册搜索、卡牌类型筛选与独立双标签展示；3. 移植优化拆包特效与音效，新增特定类型卡牌专收 NPC 买家及平卡放大摆动支持。"
 }

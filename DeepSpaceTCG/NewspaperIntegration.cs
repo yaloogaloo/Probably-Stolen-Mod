@@ -17,6 +17,9 @@ namespace DeepSpaceTCG
         private TextMeshProUGUI flipLabel, folio;
         private RawImage corner;
         private bool showing, pendingAudit;
+        private TextMeshProUGUI section, byline, pageNumber;
+        private int revision;
+        private static readonly HashSet<string> warned=new HashSet<string>();
         private readonly List<GameObject> suppressed=new List<GameObject>();
         private readonly TextMeshProUGUI[] titles=new TextMeshProUGUI[4], bodies=new TextMeshProUGUI[4];
         private readonly RawImage[] photos=new RawImage[4];
@@ -104,7 +107,7 @@ namespace DeepSpaceTCG
         {
             // No graphic on this root: never duplicate the paper sprite or its printed rules.
             page=Region(sheet,"TCG_Newspaper_Page3",0,0,728,932);
-            Ribbon("Section",218,new Color32(130,56,46,255),true).text="TCG 专版";
+            section=Ribbon("Section",218,new Color32(130,56,46,255),true);
             Print(page,"Column divider",411,256,1.5f,348,Sepia);
             titles[0]=Text(page,"Champion title",52,251,344,50,32,Red);
             bodies[0]=Text(page,"Champion copy",54,314,340,57,19,Ink,true);
@@ -115,12 +118,12 @@ namespace DeepSpaceTCG
             bodies[2]=Text(page,"Market copy",428,479,250,127,18,Ink,true);
 
             titles[1]=Ribbon("Ban",644,Red);
+            photos[1]=Photo("Ban",554,692,120);
             bodies[1]=Text(page,"Ban copy",52,690,626,88,19,Ink,true);
-            var byline=Text(page,"Byline",388,798,290,28,16,new Color32(89,83,72,255));
+            byline=Text(page,"Byline",388,798,290,28,16,new Color32(89,83,72,255));
             byline.alignment=TextAlignmentOptions.MidlineRight;
             byline.fontStyle=FontStyles.Italic;
-            byline.text="—— 卡牌委员会";
-            Text(page,"Page number",280,895,168,32,19,Ink).text="第三版 | 共三版";
+            pageNumber=Text(page,"Page number",280,895,168,32,19,Ink);
 
             // Use the live newspaper's corner art only when that renderer is present.
             corner=Region(page,"Return corner",0,848,144,84).gameObject.AddComponent<RawImage>();
@@ -218,7 +221,7 @@ namespace DeepSpaceTCG
             foreach(var go in suppressed) if(go!=null) go.SetActive(true);
             suppressed.Clear();
             BindChinese(flipLabel);
-            flipLabel.text="▶ TCG 专版";
+            flipLabel.text=L.News("open");
             button.SetAsLastSibling();
             SyncFolio();
         }
@@ -235,15 +238,28 @@ namespace DeepSpaceTCG
             if(!third) { ResetToNativePage(); return; }
             var entry=Entry.Active;
             if(entry==null) return;
+            Populate(entry);
+            HideArticles();
+            showing=pendingAudit=true;
+            page.gameObject.SetActive(true);
+            page.SetAsLastSibling();
+            button.SetAsLastSibling();
+        }
+
+        private void Populate(Entry entry)
+        {
+            section.text=L.News("section");
+            byline.text=L.News("signature");
+            pageNumber.text=L.News("folio");
             var blocks=entry.BuildNewspaperPage3Blocks();
             for(int i=0;i<blocks.Length;i++)
             {
                 titles[i].text=blocks[i].title;
                 bodies[i].text=blocks[i].body;
-                if(photos[i]==null) continue;
                 var img=photos[i];
                 var tex=LoadNewsTexture(entry.ModId,blocks[i].texPath);
                 img.transform.parent.parent.gameObject.SetActive(tex!=null);
+                if(i==1) bodies[i].rectTransform.sizeDelta=new Vector2(tex==null?626:486,88);
                 if(tex==null) continue;
                 img.texture=tex;
                 var slot=(RectTransform)img.transform.parent;
@@ -251,17 +267,18 @@ namespace DeepSpaceTCG
                 img.rectTransform.sizeDelta=new Vector2(fit.width,fit.height);
                 img.rectTransform.anchoredPosition=new Vector2((slot.rect.width-fit.width)/2,(fit.height-slot.rect.height)/2);
             }
-            HideArticles();
-            showing=pendingAudit=true;
-            page.gameObject.SetActive(true);
-            page.SetAsLastSibling();
-            button.SetAsLastSibling();
-            flipLabel.text="◀ 返回原版";
+            flipLabel.text=L.News("back");
         }
 
         private void Update()
         {
             if(page==null) return;
+            if(revision!=LocalizationManager.Revision && Entry.Active!=null)
+            {
+                revision=LocalizationManager.Revision;
+                if(showing) Populate(Entry.Active);
+                else flipLabel.text=L.News("open");
+            }
             if(!showing && (Input.GetKeyDown(KeyCode.RightArrow)||Input.GetKeyDown(KeyCode.PageDown))) SetPage(true);
             else if(showing && (Input.GetKeyDown(KeyCode.LeftArrow)||Input.GetKeyDown(KeyCode.PageUp))) SetPage(false);
         }
@@ -297,18 +314,29 @@ namespace DeepSpaceTCG
 
         private static Texture2D LoadNewsTexture(string modId, string relPath)
         {
-            if (newsTexCache.TryGetValue(relPath, out var cached) && cached != null) return cached;
-            var bytes = ModHelper.ReadModFileBytes(modId, relPath);
-            if (bytes == null || bytes.Length < 16) return null;
-            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(tex, bytes, true))
+            Texture2D tex=null;
+            try
             {
-                UnityEngine.Object.Destroy(tex);
-                return null;
+                if(relPath!=null && newsTexCache.TryGetValue(relPath,out var cached) && cached!=null) return cached;
+                var bytes=relPath==null ? null : ModHelper.ReadModFileBytes(modId,relPath);
+                if(bytes!=null && bytes.Length>=16)
+                {
+                    tex=new Texture2D(2,2,TextureFormat.RGBA32,false);
+                    if(ImageConversion.LoadImage(tex,bytes,true))
+                    {
+                        tex.wrapMode=TextureWrapMode.Clamp;
+                        newsTexCache[relPath]=tex;
+                        return tex;
+                    }
+                }
             }
-            tex.wrapMode = TextureWrapMode.Clamp;
-            newsTexCache[relPath] = tex;
-            return tex;
+            catch(Exception e)
+            {
+                if(warned.Add(relPath)) Debug.LogWarning("[DeepSpaceTCG] "+relPath+" "+e.Message);
+            }
+            if(tex!=null) UnityEngine.Object.Destroy(tex);
+            if(warned.Add(relPath)) Debug.LogWarning("[DeepSpaceTCG] Missing newspaper image: "+(relPath??"(empty or invalid)"));
+            return null;
         }
 
     }
@@ -332,65 +360,24 @@ namespace DeepSpaceTCG
 
         internal NewsBlock[] BuildNewspaperPage3Blocks()
         {
-            var week = league?.current;
-            var result = league?.result;
-            bool hasResult = result != null && result.Settled;
-
-            // 1. 上周夺冠
-            string champBody;
-            if (hasResult)
-            {
-                string champName = result.players[result.order[0]].name;
-                champBody = $"恭喜{champName}选手夺得冠军。";
-            }
-            else
-            {
-                champBody = "首届决斗大赛正在火热进行中，本周日将揭晓首位冠军！";
-            }
-
-            // 2. 禁卡
-            string banBody;
-            if (hasResult && result.banned != null && result.banned.Length >= 2)
-            {
-                string ban1 = CardName(result.banned[0]);
-                string ban2 = CardName(result.banned[1]);
-                banBody = $"经过卡牌委员会讨论，{ban1}和{ban2}卡太过强势，将设为禁卡。";
-            }
-            else if (hasResult && result.banned != null && result.banned.Length == 1)
-            {
-                string ban1 = CardName(result.banned[0]);
-                banBody = $"经过卡牌委员会讨论，{ban1}卡太过强势，将设为禁卡。";
-            }
-            else
-            {
-                banBody = "卡牌委员会正在评估本周赛事表现，首期禁卡名单将于下周一公布。";
-            }
-
-            // 3. 卡牌价格波动
-            string marketBody;
-            if (hasResult)
-            {
-                string champName = result.players[result.order[0]].name;
-                var coldIds = (result.cold != null && result.cold.Length > 0)
-                    ? result.cold
-                    : (result.players[result.order[result.order.Length - 1]].deck ?? Array.Empty<string>());
-                var coldNames = coldIds.Select(CardName).Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(2).ToArray();
-                string coldMention = coldNames.Length >= 2
-                    ? $"{coldNames[0]}、{coldNames[1]}等卡"
-                    : (coldNames.Length == 1 ? $"{coldNames[0]}等卡" : "部分冷门卡");
-                marketBody = $"{champName}选手的主力卡成为热门卡，价格大涨；{coldMention}则成为冷门卡。";
-            }
-            else
-            {
-                marketBody = "本周赛事尚未结算，热门卡与冷门卡行情将在下周一同步更新。";
-            }
-
-            return new[]
-            {
-                new NewsBlock("上周夺冠", champBody, "Textures/news_champion.png"),
-                new NewsBlock("禁卡公告", banBody, null),
-                new NewsBlock("卡牌价格波动", marketBody, "Textures/news_market.png")
+            var result=league?.result;
+            bool settled=result?.Settled==true;
+            int winner=settled && result.order?.Length>0 ? result.order[0] : -1;
+            string name=winner>=0 && winner<result.players?.Length ? result.players[winner]?.name : null;
+            string[] Names(string[] ids)=> !settled || ids==null ? Array.Empty<string>() :
+                ids.Select(id=>pool?.Find(id)?.DisplayName).Distinct().ToArray();
+            var vars=new Dictionary<string,string[]>{
+                ["champion_name"]=new[]{LocalizationManager.PlayerName(name)}, ["champion"]=Names(result?.hot),
+                ["underdog"]=Names(result?.cold), ["banned"]=Names(result?.banned)
             };
+            return LocalizationManager.Reports.Select(rule=>{
+                string suffix=!settled ? ".empty" : "";
+                if(rule.id=="ban") suffix=vars["banned"].Length==0?".empty":vars["banned"].Length==1?".single":"";
+                string body=L.News(rule.body_key+suffix);
+                if(string.IsNullOrEmpty(body)) body=L.News(rule.body_key);
+                return new NewsBlock(NewspaperTemplateRenderer.Render(L.News(rule.title_key),vars),
+                    NewspaperTemplateRenderer.Render(body,vars),rule.ImagePath);
+            }).ToArray();
         }
     }
 

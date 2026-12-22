@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using static DeepSpaceYGO.CardUI;
@@ -27,6 +28,8 @@ namespace DeepSpaceYGO
         const string ModId = "deep_space_ygo";
         const string BundleName = "ygo_foil.bundle";
         const string ShaderName = "DeepSpaceYGO/YgoFoilUI";
+        const string TuningFile = "foil_tuning.json";
+        const string TuningPrefix = "[DeepSpaceYGO][FoilTuning] ";
 
         // Normalized card regions (y measured from TOP of card, matching OCG layout).
         public static readonly Vector4 NameUv = new Vector4(0.07f, 0.84f, 0.05f, 0.13f);
@@ -49,8 +52,104 @@ namespace DeepSpaceYGO
         static Texture2D foilGrainTex;
         static Texture2D foilGoldTex;
         static Texture2D foilRainbowTex;
+        static Texture2D foilV2DiagTex;
+        static Texture2D foilV2OrthoTex;
+        static Texture2D foilV3DiagTex;
+        static Texture2D foilV3OrthoTex;
+        static Texture2D foilV4GlitterTex;
         static bool bundleResolved;
         static bool bundleLogged;
+
+        // Hot-reload foil_tuning.json via ModHelper.ReadModFileText only (Scanner V5: no File.*).
+        static string tuningOwner;
+        static string lastTuningText;
+        static string lastTuningError;
+        static float nextTuningPoll;
+        static FoilTuning tuning = FoilTuning.Defaults();
+        static readonly HashSet<YgoFoilHost> liveHosts = new HashSet<YgoFoilHost>();
+
+        internal static FoilTuning ActiveTuning => tuning;
+
+        public static void BindTuningOwner(string modId)
+        {
+            if (string.IsNullOrEmpty(modId)) return;
+            tuningOwner = modId;
+            nextTuningPoll = 0f;
+            // Non-zero Defaults already active before first successful ReadModFileText.
+            LogTuningState("defaults-before-poll path='" + TuningFile + "'", 0);
+            PollFoilTuning(force: true);
+        }
+
+        internal static void RegisterHost(YgoFoilHost host)
+        {
+            if (host != null) liveHosts.Add(host);
+        }
+
+        internal static void UnregisterHost(YgoFoilHost host)
+        {
+            if (host != null) liveHosts.Remove(host);
+        }
+
+        internal static void PollFoilTuning(bool force = false)
+        {
+            if (tuningOwner == null) return;
+            float now = Time.unscaledTime;
+            if (!force && now < nextTuningPoll) return;
+            nextTuningPoll = now + 0.75f;
+            try
+            {
+                // Whitelist API only — do NOT use File.Exists / GetLastWriteTime.
+                string json = ModHelper.ReadModFileText(tuningOwner, TuningFile);
+                if (string.IsNullOrWhiteSpace(json))
+                    throw new FormatException("missing or empty " + TuningFile);
+                if (!force && json == lastTuningText)
+                {
+                    lastTuningError = null;
+                    return;
+                }
+                var next = new FoilTuning(json);
+                tuning = next;
+                lastTuningText = json;
+                lastTuningError = null;
+                int n = 0;
+                var snapshot = new List<YgoFoilHost>(liveHosts);
+                foreach (var host in snapshot)
+                {
+                    if (host == null) continue;
+                    host.ApplyTuningHotReload();
+                    n++;
+                }
+                LogTuningState("applied " + TuningFile, n);
+            }
+            catch (Exception e)
+            {
+                // Keep last valid set; do not update lastTuningText so a fixed file retries next poll.
+                if (lastTuningError != e.Message)
+                {
+                    Debug.LogError(TuningPrefix + "ERROR: " + e.Message +
+                                   " path='" + TuningFile + "' (keeping previous values)");
+                    LogTuningState("fallback-after-error", liveHosts.Count);
+                }
+                lastTuningError = e.Message;
+            }
+        }
+
+        static void LogTuningState(string reason, int boundHosts)
+        {
+            var r5 = tuning.Rank5;
+            Debug.Log(TuningPrefix + reason +
+                      " enabled=" + tuning.Enabled +
+                      " rank5_ser.foilStrength=" + r5.FoilStrength +
+                      " rank6_20th.foilStrength=" + tuning.Rank6.FoilStrength +
+                      " rank7_25th.foilStrength=" + tuning.Rank7.FoilStrength +
+                      " rainbow5=" + r5.RainbowStrength +
+                      " sparkle5=" + r5.SparkleStrength +
+                      " boundHosts=" + boundHosts +
+                      " tex cross=" + TexInfo(foilCrossTex) +
+                      " v3diag=" + TexInfo(foilV3DiagTex) +
+                      " v3ortho=" + TexInfo(foilV3OrthoTex) +
+                      " lut=" + TexInfo(foilRainbowTex));
+        }
 
         internal static Texture2D Stamp20Tex => stamp20Tex;
         internal static Texture2D Stamp25Tex => stamp25Tex;
@@ -60,6 +159,11 @@ namespace DeepSpaceYGO
         internal static Texture2D FoilGrainTex => foilGrainTex;
         internal static Texture2D FoilGoldTex => foilGoldTex;
         internal static Texture2D FoilRainbowTex => foilRainbowTex;
+        internal static Texture2D FoilV2DiagTex => foilV2DiagTex;
+        internal static Texture2D FoilV2OrthoTex => foilV2OrthoTex;
+        internal static Texture2D FoilV3DiagTex => foilV3DiagTex;
+        internal static Texture2D FoilV3OrthoTex => foilV3OrthoTex;
+        internal static Texture2D FoilV4GlitterTex => foilV4GlitterTex;
 
         public static Texture2D ReliefTex => relief ??= BuildRelief();
         public static Texture2D SecretTex => secret ??= BuildSecret();
@@ -137,16 +241,22 @@ namespace DeepSpaceYGO
                 foilTemplate = mat != null ? mat : new Material(foilShader) { name = "YgoFoilMatRuntime" };
                 foilTemplate.shader = foilShader;
 
-                // Real OSS foil maps from MSE201_w_ygos10 / holo-card-studio.
+                // Legacy Rank0-4 maps (CR rim etc). Keep secretfoil on _FoilCross unchanged.
                 foilCrossTex = FindBundleTex(foilBundle, "secretfoil");
                 foilDiagTex = FindBundleTex(foilBundle, "20thser")
                     ?? FindBundleTex(foilBundle, "parallelfoil");
-                foilSparkleTex = FindBundleTex(foilBundle, "glitter");
+                foilSparkleTex = LoadBundleTexExact(foilBundle, "glitter") ?? FindBundleTex(foilBundle, "glitter");
                 foilGrainTex = FindBundleTex(foilBundle, "grain");
                 foilGoldTex = FindBundleTex(foilBundle, "goldfoil");
                 foilRainbowTex = FindBundleTex(foilBundle, "foil_rainbow_lut");
                 stamp20Tex = FindBundleTex(foilBundle, "stamp_20th");
                 stamp25Tex = FindBundleTex(foilBundle, "stamp_25th");
+                // Rank5-7 Foil V3 sparse lightness carriers (exact names). V2 packs optional/retired.
+                foilV2DiagTex = LoadBundleTexExact(foilBundle, "foil_v2_diag_pack");
+                foilV2OrthoTex = LoadBundleTexExact(foilBundle, "foil_v2_ortho_pack");
+                foilV3DiagTex = LoadBundleTexExact(foilBundle, "foil_v3_diag_light");
+                foilV3OrthoTex = LoadBundleTexExact(foilBundle, "foil_v3_ortho_light");
+                foilV4GlitterTex = LoadBundleTexExact(foilBundle, "ocg_glitter");
                 if (foilTemplate != null)
                 {
                     if (foilCrossTex != null) foilTemplate.SetTexture("_FoilCross", foilCrossTex);
@@ -155,14 +265,22 @@ namespace DeepSpaceYGO
                     if (foilGrainTex != null) foilTemplate.SetTexture("_FoilGrain", foilGrainTex);
                     if (foilGoldTex != null) foilTemplate.SetTexture("_FoilGold", foilGoldTex);
                     if (foilRainbowTex != null) foilTemplate.SetTexture("_FoilRainbow", foilRainbowTex);
+                    if (foilV2DiagTex != null) foilTemplate.SetTexture("_FoilV2Diag", foilV2DiagTex);
+                    if (foilV2OrthoTex != null) foilTemplate.SetTexture("_FoilV2Ortho", foilV2OrthoTex);
+                    if (foilV3DiagTex != null) foilTemplate.SetTexture("_FoilV3Diag", foilV3DiagTex);
+                    if (foilV3OrthoTex != null) foilTemplate.SetTexture("_FoilV3Ortho", foilV3OrthoTex);
+                    if (foilV4GlitterTex != null) foilTemplate.SetTexture("_FoilV4Glitter", foilV4GlitterTex);
+                    foilTemplate.SetFloat("_CardAspect", 140f / 202f);
                 }
                 Debug.Log("[DeepSpaceYGO][FoilDiag] bundle textures cross=" + TexInfo(foilCrossTex) +
-                          " diag=" + TexInfo(foilDiagTex) +
-                          " sparkle=" + TexInfo(foilSparkleTex) +
-                          " grain=" + TexInfo(foilGrainTex) +
-                          " gold=" + TexInfo(foilGoldTex) +
+                          " v3diag=" + TexInfo(foilV3DiagTex) +
+                          " v3ortho=" + TexInfo(foilV3OrthoTex) +
                           " rainbowLUT=" + TexInfo(foilRainbowTex) +
                           " stamp20=" + (stamp20Tex != null) + " stamp25=" + (stamp25Tex != null));
+                if (foilV3DiagTex == null || foilV3OrthoTex == null)
+                    Debug.LogError(TuningPrefix + "ERROR: FoilV3 lightness carriers NULL after bundle load" +
+                                   " v3diag=" + (foilV3DiagTex != null) +
+                                   " v3ortho=" + (foilV3OrthoTex != null));
             }
             catch (Exception ex)
             {
@@ -172,8 +290,25 @@ namespace DeepSpaceYGO
                 stamp20Tex = null;
                 stamp25Tex = null;
                 foilCrossTex = foilDiagTex = foilSparkleTex = foilGrainTex = foilGoldTex = foilRainbowTex = null;
+                foilV2DiagTex = foilV2OrthoTex = null;
+                foilV3DiagTex = foilV3OrthoTex = foilV4GlitterTex = null;
                 LogFallback("ygo_foil.bundle load failed (" + ex.Message + "); using CPU/uGUI foil.");
             }
+        }
+
+        static Texture2D LoadBundleTexExact(AssetBundle bundle, string assetName)
+        {
+            if (bundle == null || string.IsNullOrEmpty(assetName)) return null;
+            var direct = bundle.LoadAsset<Texture2D>(assetName);
+            if (direct != null) return direct;
+            // Unity sometimes stores by path leaf without extension.
+            foreach (var tex in bundle.LoadAllAssets<Texture2D>())
+            {
+                if (tex == null) continue;
+                if (string.Equals(tex.name, assetName, StringComparison.Ordinal))
+                    return tex;
+            }
+            return null;
         }
 
         internal static string TexInfo(Texture2D tex)
@@ -314,7 +449,7 @@ namespace DeepSpaceYGO
                       " graphic=" + (FindCardGraphic(card) != null));
 
             bool wantShader = ActiveFoilBackend == FoilBackend.TextureDriven
-                              && rank >= 2
+                              && rank >= 1
                               && TryGetFoilShader(out _, out _)
                               && FindCardGraphic(card) != null;
 
@@ -507,6 +642,30 @@ namespace DeepSpaceYGO
         static readonly int IdFoilGrain = Shader.PropertyToID("_FoilGrain");
         static readonly int IdFoilGold = Shader.PropertyToID("_FoilGold");
         static readonly int IdFoilRainbow = Shader.PropertyToID("_FoilRainbow");
+        static readonly int IdFoilV2Diag = Shader.PropertyToID("_FoilV2Diag");
+        static readonly int IdFoilV2Ortho = Shader.PropertyToID("_FoilV2Ortho");
+        static readonly int IdFoilV3Diag = Shader.PropertyToID("_FoilV3Diag");
+        static readonly int IdFoilV3Ortho = Shader.PropertyToID("_FoilV3Ortho");
+        static readonly int IdFoilV4Glitter = Shader.PropertyToID("_FoilV4Glitter");
+        static readonly int IdCardAspect = Shader.PropertyToID("_CardAspect");
+        static readonly int IdFoilEnabled = Shader.PropertyToID("_FoilEnabled");
+        static readonly int IdTiltSensitivity = Shader.PropertyToID("_TiltSensitivity");
+        static readonly int IdFoilStrength = Shader.PropertyToID("_FoilStrength");
+        static readonly int IdFoilTiling = Shader.PropertyToID("_FoilTiling");
+        static readonly int IdRainbowStrength = Shader.PropertyToID("_RainbowStrength");
+        static readonly int IdSparkleStrength = Shader.PropertyToID("_SparkleStrength");
+        static readonly int IdBandWidth = Shader.PropertyToID("_BandWidth");
+        static readonly int IdTextBoxMask = Shader.PropertyToID("_TextBoxMask");
+        static readonly int IdNameTintStrength = Shader.PropertyToID("_NameTintStrength");
+        static readonly int IdBorderBoost = Shader.PropertyToID("_BorderBoost");
+        static readonly int IdCrBorderBoost = Shader.PropertyToID("_CrBorderBoost");
+        static readonly int IdAnisoSharpness = Shader.PropertyToID("_AnisoSharpness");
+        static readonly int IdSpecStrength = Shader.PropertyToID("_SpecStrength");
+        static readonly int IdV4Saturation = Shader.PropertyToID("_V4Saturation");
+        static readonly int IdV4Direction = Shader.PropertyToID("_V4Direction");
+        static readonly int IdV4Coupling = Shader.PropertyToID("_V4Coupling");
+        static readonly int IdRestMix = Shader.PropertyToID("_RestMix");
+        static readonly int IdDebugView = Shader.PropertyToID("_DebugView");
 
         int rank;
         int finishType;
@@ -585,11 +744,14 @@ namespace DeepSpaceYGO
                 var tGrain = foilMat.GetTexture(IdFoilGrain) as Texture2D;
                 var tGold = foilMat.GetTexture(IdFoilGold) as Texture2D;
                 var tLut = foilMat.GetTexture(IdFoilRainbow) as Texture2D;
+                float pushedStr = foilMat.GetFloat(IdFoilStrength);
+                float pushedEn = foilMat.GetFloat(IdFoilEnabled);
                 Debug.Log("[DeepSpaceYGO][FoilDiag] BuildShader preview rank=" + cardRank +
                           " finishType=" + finish +
                           " shader.name=" + (foilMat.shader != null ? foilMat.shader.name : "NULL") +
                           " matNull=" + (foilMat == null) +
                           " foilMat._Rank=" + pushedRank + " foilMat._FinishType=" + pushedFinish +
+                          " _FoilEnabled=" + pushedEn + " _FoilStrength=" + pushedStr +
                           " drawMatNull=" + (drawMat == null) +
                           " draw._Rank=" + drawRank + " draw._FinishType=" + drawFinish +
                           " _FoilCross=" + YgoFoilFx.TexInfo(tCross) +
@@ -598,6 +760,10 @@ namespace DeepSpaceYGO
                           " _FoilGrain=" + YgoFoilFx.TexInfo(tGrain) +
                           " _FoilGold=" + YgoFoilFx.TexInfo(tGold) +
                           " _FoilRainbow=" + YgoFoilFx.TexInfo(tLut));
+                if (cardRank >= 5 && (pushedStr < 1e-4f || pushedEn < 0.5f))
+                    Debug.LogError("[DeepSpaceYGO][FoilTuning] ERROR: Rank" + cardRank +
+                                   " foil uniforms near-zero at BuildShader" +
+                                   " _FoilEnabled=" + pushedEn + " _FoilStrength=" + pushedStr);
 
                 if (foilMat.shader == null || !foilMat.shader.isSupported)
                 {
@@ -608,6 +774,7 @@ namespace DeepSpaceYGO
                 }
 
                 shaderMode = true;
+                YgoFoilFx.RegisterHost(this);
                 // TextureDriven: shader only — no CPU overlay patches on top.
                 Debug.Log("[DeepSpaceYGO] Foil shader on graphic rank=" + cardRank +
                           " finish=" + finish + " shader=" + foilMat.shader.name +
@@ -618,6 +785,33 @@ namespace DeepSpaceYGO
                 Debug.LogWarning("[DeepSpaceYGO] Foil material apply failed (" + ex.Message + "); CPU fallback.");
                 RestoreGraphicMaterial();
                 Build(cardRank, w, h, enableTilt);
+            }
+        }
+
+        /// <summary>Called after foil_tuning.json hot-reload — push to material + materialForRendering.</summary>
+        internal void ApplyTuningHotReload()
+        {
+            if (!shaderMode || foilMat == null || targetGraphic == null) return;
+            PushFoilProps(foilMat, rank, finishType, 0f, tiltX, tiltY);
+            var draw = targetGraphic.materialForRendering;
+            if (draw != null && draw != foilMat)
+                PushFoilProps(draw, rank, finishType, 0f, tiltX, tiltY);
+            targetGraphic.SetMaterialDirty();
+            PushToCanvasRendererCopies();
+        }
+
+        void PushToCanvasRendererCopies()
+        {
+            if (targetGraphic == null || foilMat == null) return;
+            var renderer = targetGraphic.canvasRenderer;
+            if (renderer == null) return;
+            int n = renderer.materialCount;
+            for (int i = 0; i < n; i++)
+            {
+                var active = renderer.GetMaterial(i);
+                if (active == null || active == foilMat) continue;
+                if (active.shader != foilMat.shader) continue;
+                PushFoilProps(active, rank, finishType, 0f, tiltX, tiltY);
             }
         }
 
@@ -632,13 +826,21 @@ namespace DeepSpaceYGO
             mat.SetVector(IdName, YgoFoilFx.NameRectBl);
             mat.SetVector(IdStampRect, YgoFoilFx.StampRectBl);
 
-            // Force-bind real OSS foil textures every frame (UI material copies can drop them).
+            // Force-bind textures every frame (UI material copies can drop them).
             if (YgoFoilFx.FoilCrossTex != null) mat.SetTexture(IdFoilCross, YgoFoilFx.FoilCrossTex);
             if (YgoFoilFx.FoilDiagTex != null) mat.SetTexture(IdFoilDiag, YgoFoilFx.FoilDiagTex);
             if (YgoFoilFx.FoilSparkleTex != null) mat.SetTexture(IdFoilSparkle, YgoFoilFx.FoilSparkleTex);
             if (YgoFoilFx.FoilGrainTex != null) mat.SetTexture(IdFoilGrain, YgoFoilFx.FoilGrainTex);
             if (YgoFoilFx.FoilGoldTex != null) mat.SetTexture(IdFoilGold, YgoFoilFx.FoilGoldTex);
             if (YgoFoilFx.FoilRainbowTex != null) mat.SetTexture(IdFoilRainbow, YgoFoilFx.FoilRainbowTex);
+            if (YgoFoilFx.FoilV2DiagTex != null) mat.SetTexture(IdFoilV2Diag, YgoFoilFx.FoilV2DiagTex);
+            if (YgoFoilFx.FoilV2OrthoTex != null) mat.SetTexture(IdFoilV2Ortho, YgoFoilFx.FoilV2OrthoTex);
+            if (YgoFoilFx.FoilV3DiagTex != null) mat.SetTexture(IdFoilV3Diag, YgoFoilFx.FoilV3DiagTex);
+            if (YgoFoilFx.FoilV3OrthoTex != null) mat.SetTexture(IdFoilV3Ortho, YgoFoilFx.FoilV3OrthoTex);
+            if (cardRank >= 5 && YgoFoilFx.FoilV4GlitterTex != null) mat.SetTexture(IdFoilV4Glitter, YgoFoilFx.FoilV4GlitterTex);
+            mat.SetFloat(IdCardAspect, 140f / 202f);
+
+            PushTuningUniforms(mat, cardRank);
 
             // Stamp ONLY when a real transparent PNG was packed into the bundle. Never SDF-fake.
             Texture2D stamp = null;
@@ -653,6 +855,58 @@ namespace DeepSpaceYGO
             {
                 mat.SetFloat(IdStampEnabled, 0f);
             }
+        }
+
+        void PushTuningUniforms(Material mat, int cardRank)
+        {
+            var t = YgoFoilFx.ActiveTuning;
+            mat.SetFloat(IdFoilEnabled, t.Enabled ? 1f : 0f);
+            mat.SetFloat(IdTiltSensitivity, t.TiltSensitivity);
+            mat.SetFloat(IdCrBorderBoost, t.Rank4CrBorder);
+            mat.SetFloat(IdDebugView, t.DebugView);
+
+            var rt = t.ForRank(cardRank);
+            // Ranks below 5 still get sensible defaults so uniforms exist; Rank 4 UTR ignores foil strength.
+            if (cardRank < 5 && cardRank != 4)
+            {
+                // keep CR border only; zero high-rank foil knobs
+                mat.SetFloat(IdFoilStrength, 0f);
+                mat.SetFloat(IdFoilTiling, 1f);
+                mat.SetFloat(IdRainbowStrength, 0f);
+                mat.SetFloat(IdSparkleStrength, 0f);
+                mat.SetFloat(IdBandWidth, 0.07f);
+                mat.SetFloat(IdTextBoxMask, 0f);
+                mat.SetFloat(IdNameTintStrength, cardRank == 1 ? t.Rank1NameStrength : 1f);
+                mat.SetFloat(IdBorderBoost, 0f);
+                return;
+            }
+            if (cardRank == 4)
+            {
+                mat.SetFloat(IdFoilStrength, 0f);
+                mat.SetFloat(IdFoilTiling, 1f);
+                mat.SetFloat(IdRainbowStrength, 0f);
+                mat.SetFloat(IdSparkleStrength, 0f);
+                mat.SetFloat(IdBandWidth, 0.07f);
+                mat.SetFloat(IdTextBoxMask, 0f);
+                mat.SetFloat(IdNameTintStrength, 1f);
+                mat.SetFloat(IdBorderBoost, 0f);
+                return;
+            }
+
+            mat.SetFloat(IdFoilStrength, rt.FoilStrength);
+            mat.SetFloat(IdFoilTiling, rt.FoilTiling);
+            mat.SetFloat(IdRainbowStrength, rt.RainbowStrength);
+            mat.SetFloat(IdSparkleStrength, rt.SparkleStrength);
+            mat.SetFloat(IdBandWidth, rt.BandWidth);
+            mat.SetFloat(IdTextBoxMask, rt.TextBoxMask);
+            mat.SetFloat(IdNameTintStrength, rt.NameTintStrength);
+            mat.SetFloat(IdBorderBoost, rt.BorderBoost);
+            mat.SetFloat(IdSpecStrength, rt.SpecStrength);
+            mat.SetFloat(IdAnisoSharpness, rt.AnisoSharpness);
+            mat.SetFloat(IdV4Saturation, rt.V4Saturation);
+            mat.SetFloat(IdV4Direction, rt.V4Direction);
+            mat.SetFloat(IdV4Coupling, rt.V4Coupling);
+            mat.SetFloat(IdRestMix, rt.RestMix);
         }
 
         void ClearCpuLayers()
@@ -761,6 +1015,7 @@ namespace DeepSpaceYGO
 
         void Update()
         {
+            YgoFoilFx.PollFoilTuning();
             if (rank < 1 || root == null) return;
             float dt = Time.unscaledDeltaTime;
             age += dt;
@@ -927,10 +1182,12 @@ namespace DeepSpaceYGO
             var draw = targetGraphic.materialForRendering;
             if (draw != null && draw != foilMat)
                 PushFoilProps(draw, rank, finishType, 0f, tiltX, tiltY);
+            PushToCanvasRendererCopies();
         }
 
         void RestoreGraphicMaterial()
         {
+            YgoFoilFx.UnregisterHost(this);
             if (targetGraphic != null)
                 targetGraphic.material = null; // restore default UI material
             if (foilMat != null)

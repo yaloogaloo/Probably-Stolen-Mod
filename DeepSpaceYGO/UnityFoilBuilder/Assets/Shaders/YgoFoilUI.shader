@@ -14,7 +14,7 @@ Shader "DeepSpaceYGO/YgoFoilUI"
         _ArtRect ("Art Rect", Vector) = (0.110, 0.289, 0.890, 0.826)
         _NameRect ("Name Rect", Vector) = (0.075, 0.875, 0.835, 0.945)
 
-        // Real OSS foil slots (MSE201 / holo-card-studio / OCG LUT).
+        // Legacy OSS foil slots (Rank 0-4 CR rim etc). DO NOT repurpose for Rank5-7 tiling.
         _FoilCross ("Secret Foil (secretfoil)", 2D) = "black" {}
         _FoilDiag ("20th / Parallel Foil", 2D) = "black" {}
         _FoilSparkle ("Glitter / Sparkle", 2D) = "black" {}
@@ -24,6 +24,40 @@ Shader "DeepSpaceYGO/YgoFoilUI"
         _StampTex ("Stamp (optional)", 2D) = "black" {}
         _StampEnabled ("Stamp Enabled", Float) = 0
         _StampRect ("Stamp Rect", Vector) = (0.28, 0.12, 0.72, 0.30)
+
+        // Rank 5-7 Foil V3 sparse lightness carriers (Color→ColorDodge). Never share _FoilCross.
+        // Foil V2 ridge packs retired from Rank5-7 path (slots kept black / unused).
+        _FoilV2Diag ("FoilV2 Diag Pack (retired)", 2D) = "black" {}
+        _FoilV2Ortho ("FoilV2 Ortho Pack (retired)", 2D) = "black" {}
+        _FoilV3Diag ("FoilV3 Diag Light", 2D) = "black" {}
+        _FoilV3Ortho ("FoilV3 Ortho Light", 2D) = "black" {}
+        _FoilV4Glitter ("V4 OCG glitter", 2D) = "black" {}
+        _V4Art ("V4 artwork mask", Range(0,1)) = 1
+        _V4Frame ("V4 frame mask", Range(0,1)) = 0.46
+        _V4Saturation ("Spectrum saturation", Range(0,2)) = 1
+        _V4Direction ("Facet direction", Range(0,2)) = 1
+        _V4Coupling ("Facet coupling", Range(0,2)) = 1
+        _V4Diffuse ("V4 diffuse reflection", Range(0,1)) = 1
+        _CardAspect ("Card Aspect W/H", Float) = 0.6930693
+
+        // Hot-reloadable foil_tuning.json (pushed per material instance).
+        _FoilEnabled ("Foil Enabled", Float) = 1
+        _TiltSensitivity ("Tilt Sensitivity", Float) = 1
+        _FoilStrength ("Foil Strength", Float) = 1
+        _FoilTiling ("Foil Tiling", Float) = 1.35
+        _RainbowStrength ("Rainbow Strength", Float) = 0.35
+        _SparkleStrength ("Sparkle Strength", Float) = 0.55
+        _BandWidth ("Band Width", Float) = 0.07
+        _TextBoxMask ("Text Box Mask", Float) = 0.32
+        _NameTintStrength ("Name Tint Strength", Float) = 0.90
+        _BorderBoost ("Border Boost", Float) = 0
+        _CrBorderBoost ("CR Border Boost", Float) = 1
+        // V3: SpecStrength = ColorDodge weight; AnisoSharpness unused (compat).
+        _AnisoSharpness ("Aniso Sharpness", Float) = 3.5
+        _SpecStrength ("Dodge Strength", Float) = 0.85
+        _RestMix ("Rest Mix", Float) = 0.34
+        // 0=off 1=uv/rank 2=structL 3=gate 4=tilt 5=weight 6=foilSrc 7=contrib
+        _DebugView ("Debug View", Float) = 0
 
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
@@ -122,11 +156,35 @@ Shader "DeepSpaceYGO/YgoFoilUI"
             float _StampEnabled;
             float4 _StampRect;
 
+            sampler2D _FoilV2Diag;
+            sampler2D _FoilV2Ortho;
+            sampler2D _FoilV3Diag;
+            sampler2D _FoilV3Ortho;
+            float _CardAspect;
+
+            float _FoilEnabled;
+            float _TiltSensitivity;
+            float _FoilStrength;
+            float _FoilTiling;
+            float _RainbowStrength;
+            float _SparkleStrength;
+            float _BandWidth;
+            float _TextBoxMask;
+            float _NameTintStrength;
+            float _BorderBoost;
+            float _CrBorderBoost;
+            float _AnisoSharpness;
+            float _SpecStrength;
+            float _RestMix;
+            float _DebugView;
+
             float Luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
             float3 ColorDodge(float3 baseCol, float3 blend, float w)
             {
-                float3 d = saturate(baseCol / max(1e-3, 1.0 - blend * 0.90));
+                // Softened vs v0.1.19 blowout: cap blend, raise denom floor.
+                float3 b = saturate(blend) * 0.78;
+                float3 d = saturate(baseCol / max(0.12, 1.0 - b * 0.88));
                 return lerp(baseCol, d, saturate(w));
             }
 
@@ -178,6 +236,12 @@ Shader "DeepSpaceYGO/YgoFoilUI"
 
             float NameStrokeMask(float2 uv, float region)
             {
+                float4 nRect = float4(_NameRect.x, _NameRect.y, _NameRect.z, max(_NameRect.w, 0.952));
+                float nRegion = RectMaskAA(uv, nRect, 0.0020);
+                if (nRegion < 1e-4) return 0.0;
+                float2 nSize = max(1e-4, nRect.zw - nRect.xy);
+                float2 nUv = (uv - nRect.xy) / nSize;
+
                 float2 texel = max(_MainTex_TexelSize.xy, float2(1.0 / 1024.0, 1.0 / 1024.0));
                 float3 c0 = tex2D(_MainTex, uv).rgb;
                 float3 cL = tex2D(_MainTex, uv + float2(-texel.x * 1.25, 0)).rgb;
@@ -193,7 +257,56 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                 float brightStroke = smoothstep(0.42, 0.78, lum) * smoothstep(0.025, 0.14, contrast)
                     * smoothstep(0.62, 0.32, localAvg);
                 float structure = smoothstep(0.01, 0.06, contrast + chroma * 0.35);
-                return saturate(max(darkStroke, brightStroke * 0.9) * structure) * region;
+                float gradStroke = saturate(max(darkStroke, brightStroke * 0.9) * structure);
+
+                // Solid stroke-interior fill across all YGO frame types (light/dark plates)
+                // without clipping left-aligned characters or tall CJK top strokes.
+                float p0 = Luma(tex2D(_MainTex, nRect.xy + float2(0.50, 0.14) * nSize).rgb);
+                float p1 = Luma(tex2D(_MainTex, nRect.xy + float2(0.86, 0.14) * nSize).rgb);
+                float p2 = Luma(tex2D(_MainTex, nRect.xy + float2(0.86, 0.86) * nSize).rgb);
+                float p3 = Luma(tex2D(_MainTex, nRect.xy + float2(0.92, 0.50) * nSize).rgb);
+                float plateLum = (p0 + p1 + p2 + p3) * 0.25;
+                float darkFill = step(0.44, plateLum)
+                    * smoothstep(plateLum - 0.14, plateLum - 0.30, lum)
+                    * smoothstep(0.42, 0.16, lum);
+                float brightFill = step(plateLum, 0.65)
+                    * smoothstep(plateLum + 0.16, plateLum + 0.32, lum)
+                    * smoothstep(0.58, 0.82, lum);
+                float innerTrim = smoothstep(0.04, 0.11, nUv.y)
+                    * smoothstep(0.004, 0.015, nUv.x) * smoothstep(0.996, 0.980, nUv.x);
+
+                return saturate(max(gradStroke, max(darkFill, brightFill)) * nRegion * innerTrim);
+            }
+
+            // Rank 5+ names are baked into the card. Require a narrow gold ridge
+            // with background on both sides, not a yellow or dark plate alone.
+            float InkSignal(float3 c)
+            {
+                return min(c.r,c.g) - c.b;
+            }
+
+            float InkRidge(float2 uv, float2 offset, float center)
+            {
+                float a = InkSignal(tex2D(_MainTex, uv - offset).rgb);
+                float b = InkSignal(tex2D(_MainTex, uv + offset).rgb);
+                return center - max(a,b);
+            }
+
+            float BakedNameStroke(float2 uv, float3 ink)
+            {
+                float inside = RectMaskAA(uv, float4(_NameRect.x, _NameRect.y + .020,
+                    _NameRect.z, max(_NameRect.w,.952)), .002);
+                if (inside <= 0) return 0;
+                float signal = InkSignal(ink);
+                float2 d = float2(.0058,.004);
+                float ridge = max(InkRidge(uv,float2(d.x,0),signal),
+                                  InkRidge(uv,float2(0,d.y),signal));
+                ridge = max(ridge,max(InkRidge(uv,d*.7071,signal),
+                                      InkRidge(uv,float2(d.x,-d.y)*.7071,signal)));
+                // Unknown ink, flat fill, bevel or weak contrast: leave the JPEG intact.
+                float coverage = inside * smoothstep(.22,.39,signal) * smoothstep(.46,.68,min(ink.r,ink.g))
+                              * smoothstep(.075,.21,ridge);
+                return coverage < 1.0/255.0 ? 0 : coverage;
             }
 
             float3 ArtPseudoNormal(float2 uv)
@@ -243,46 +356,71 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                 return saturate(cover);
             }
 
-            // Rank 5/6/7 restrained foil: SoftLight + tilt-gated mask only.
-            // Banned: ColorDodge full-card, ApplyOcgSpotlight, thick rainbow beams (0.1.19 wash).
-            void ApplyRestrainedFoil(
-                inout float3 rgb,
-                float2 uv,
-                float2 tilt,
-                float artM,
-                float nameRegion,
-                sampler2D foilMap,
-                float foilScale,
-                float strength,
-                float3 accent)
+            #include "FoilV4.cginc"
+
+            void ApplyV4GoldBorder(inout float3 rgb, float2 uv, float2 artUv, float artM, float2 tilt, float3 origRgb)
             {
-                float cover = SecretCoverage(uv, artM, nameRegion);
-                float textBox = RectMaskAA(uv, float4(0.12, 0.055, 0.88, 0.285), 0.012);
-                cover *= lerp(1.0, 0.32, textBox);
-
-                float3 foilRgb = tex2D(foilMap, FoilUV(uv, tilt, foilScale)).rgb;
-                float foil = Luma(foilRgb);
-                float grain = Luma(tex2D(_FoilGrain, FoilUV(uv, tilt * 0.75, 6.8)).rgb);
-                float spark = SampleSparkle(uv, tilt) * 0.50;
-
-                float tiltGate = saturate(0.18 + length(tilt) * 1.20);
-                float inkProtect = smoothstep(0.06, 0.42, Luma(rgb));
-
-                float phase = uv.x * 0.48 + uv.y * 0.22 + tilt.x * 0.38 - tilt.y * 0.26;
-                float3 rainbow = SampleRainbowLUT(phase);
-                float3 tinted = BlendColorMode(foilRgb, lerp(accent, rainbow, 0.50));
-
-                float mask = saturate(foil * 0.62 + grain * 0.14 + spark * 0.24)
-                    * cover * tiltGate * inkProtect;
-
-                rgb = SoftLight(rgb, tinted, mask * strength * 0.20);
-                rgb += accent * spark * mask * strength * 0.055;
-                rgb += rainbow * spark * mask * strength * 0.035;
+                float bb = max(0.0, _BorderBoost);
+                if (bb < 1e-5) return;
+                float2 edge = min(uv,1.0-uv) * float2(_CardAspect,1);
+                float d = min(edge.x,edge.y);
+                float rim = 1.0 - smoothstep(0.021,0.025,d);
+                float bevel = smoothstep(0.001,0.005,d) * (1.0-smoothstep(0.016,0.022,d));
+                // Separate recessed lip and raised facets. Opposite sides catch different light.
+                float2 side = sign(0.5 - uv);
+                float facing = edge.x < edge.y ? side.x * (0.34-tilt.x) : side.y * (-0.38-tilt.y);
+                float across = dot(uv,float2(0.63,0.76)) - dot(tilt,float2(0.46,-0.33));
+                float glint = SoftBand(across,0.34,0.12) + SoftBand(across,1.02,0.16);
+                float lip = SoftBand(d,0.004,0.002) + SoftBand(d,0.018,0.0016);
+                float plane = lerp(1.0,-1.0,smoothstep(0.010,0.012,d));
+                float v = saturate(0.14 + 0.31*bevel + 0.27*plane*facing + 0.38*glint + 0.28*lip + 0.18*Luma(origRgb));
+                float3 gold = lerp(float3(0.49,0.28,0.045),float3(1.0,0.78,0.20),smoothstep(0.0,0.62,v));
+                gold = lerp(gold,float3(1.0,0.985,0.78),smoothstep(0.59,0.99,v));
+                rgb = lerp(rgb,gold,saturate(bb*rim*0.95));
+                float artEdge = FrameEdge(artUv,0.016) * artM;
+                rgb = lerp(rgb,gold,artEdge*bb*0.66);
             }
 
-            void ApplyNameMetal(inout float3 rgb, float nameStroke, float nameUvX, float2 tilt, float rank, float finish)
+            void ApplyNameMetal(inout float3 rgb, float nameStroke, float nameUvX, float nameUvY, float2 tilt, float rank, float finish)
             {
                 if (nameStroke < 1e-4) return;
+
+                // Rank 5/6/7: rebuild stamped ink on glyph coverage only.
+                if (rank > 4.5)
+                {
+                    if (_FoilEnabled < 0.5) return;
+                    float nt = max(0.0, _NameTintStrength);
+                    if (nt < 1e-5) return;
+                    float bw = max(_BandWidth, 1e-4);
+                    float bandT = SoftBand(nameUvX, saturate(0.35 + tilt.x * 0.40), bw);
+                    float w = nameStroke * nt;
+                    if (rank < 5.5)
+                    {
+                        // Rebuild from scalar luminance, never dodge the baked yellow ink.
+                        float value = saturate(0.50 + 0.36 * Luma(rgb) + 0.16 * bandT);
+                        float3 metal = saturate(value * float3(0.91, 0.99, 1.09));
+                        float coverage = saturate(w);
+                        rgb = lerp(rgb, metal, coverage * (2.0 - coverage));
+                    }
+                    else
+                    {
+                        // Rebuild the stamped glyph from relief and two moving highlights.
+                        float t = nameUvY + 0.25 * nameUvX + dot(tilt,float2(0.17,-0.23));
+                        float ridge = SoftBand(t,0.72,0.10) + SoftBand(t,1.02,0.065);
+                        float glint = SoftBand(nameUvX - 0.08*nameUvY,0.10 + 0.15*tilt.x,0.062);
+                        float shine = saturate(0.19*Luma(rgb) + 0.32*smoothstep(0.50,0.88,t)
+                                              + 0.54*ridge + 0.38*glint);
+                        float raised = smoothstep(0.04,0.50,shine);
+                        float3 crimson = lerp(float3(0.60,0.002,0.024),float3(1.0,0.035,0.055),raised);
+                        float3 gold = lerp(float3(0.69,0.36,0.018),float3(1.0,0.80,0.16),raised);
+                        float3 pigment = rank < 6.5 ? crimson : gold;
+                        float3 spec = rank < 6.5 ? float3(1,0.62,0.65) : float3(1,1,0.84);
+                        pigment = lerp(pigment,spec,smoothstep(0.60,1.06,shine));
+                        rgb = lerp(rgb,pigment,smoothstep(0.025,0.60,w));
+                    }
+                    return;
+                }
+
                 float band = SoftBand(nameUvX, saturate(0.35 + tilt.x * 0.40), 0.07);
                 float3 lut = SampleRainbowLUT(nameUvX * 0.55 + tilt.x * 0.20);
 
@@ -314,9 +452,22 @@ Shader "DeepSpaceYGO/YgoFoilUI"
 
                 if (rank < 1.5)
                 {
-                    float3 silver = float3(0.88, 0.94, 1.0);
-                    rgb = ColorDodge(rgb, silver, nameStroke * (0.40 + 0.45 * band));
-                    rgb += silver * nameStroke * band * 0.18;
+                    if (_FoilEnabled < 0.5) return;
+                    float nt = max(0.0, _NameTintStrength);
+                    float w = saturate(nameStroke * nt);
+                    if (w < 1e-4) return;
+                    // Rank 1 (R / 银字): bright cool-silver metallic base + narrow specular sweep on title strokes only.
+                    float sweepPos = saturate(0.38 + tilt.x * 0.44 + tilt.y * 0.10);
+                    float sweepWide = SoftBand(nameUvX, sweepPos, 0.095);
+                    float sweepSharp = SoftBand(nameUvX, sweepPos, 0.034);
+                    float3 silverShadow = float3(0.76, 0.82, 0.89);
+                    float3 silverBase = float3(0.87, 0.92, 0.98);
+                    float3 silverSpec = float3(0.98, 0.995, 1.0);
+                    float3 metal = lerp(silverShadow, silverBase, saturate(0.55 + 0.45 * sweepWide));
+                    metal = lerp(metal, silverSpec, saturate(sweepWide * 0.40 + sweepSharp * 0.82));
+                    rgb = lerp(rgb, metal, saturate(w * (0.92 + 0.08 * sweepWide)));
+                    rgb = ColorDodge(rgb, silverSpec, saturate(w * (0.20 + 0.48 * sweepSharp)));
+                    rgb += silverSpec * (w * sweepSharp * 0.30);
                 }
                 else if (rank > 2.5 && rank < 3.5)
                 {
@@ -325,30 +476,6 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                     float3 gold = lerp(goldBase, goldHi, saturate(band * 1.3));
                     rgb = lerp(rgb, gold, nameStroke * (0.78 + 0.18 * band));
                     rgb = ColorDodge(rgb, goldHi, nameStroke * (0.45 + 0.30 * band));
-                }
-                else if (rank > 4.5 && rank < 5.5)
-                {
-                    // Rank 5: cold silver foil lettering (no rainbow LUT — bleed-stop)
-                    float3 silver = float3(0.88, 0.93, 1.0);
-                    float3 silverHi = float3(0.96, 0.98, 1.0);
-                    float3 metal = lerp(silver, silverHi, saturate(band * 1.2));
-                    rgb = lerp(rgb, metal, nameStroke * (0.78 + 0.16 * band));
-                }
-                else if (rank > 5.5 && rank < 6.5)
-                {
-                    // Rank 6: bright crimson metal lettering (no ColorDodge wash)
-                    float3 redA = float3(0.86, 0.12, 0.16);
-                    float3 rose = float3(0.98, 0.55, 0.58);
-                    float3 metal = lerp(redA, rose, saturate(band * 1.15));
-                    rgb = lerp(rgb, metal, nameStroke * (0.86 + 0.10 * band));
-                }
-                else if (rank >= 6.5)
-                {
-                    // Rank 7: saturated bright-gold metal lettering (no ColorDodge wash)
-                    float3 g0 = float3(0.92, 0.68, 0.10);
-                    float3 g1 = float3(1.0, 0.92, 0.55);
-                    float3 metal = lerp(g0, g1, saturate(band * 1.15));
-                    rgb = lerp(rgb, metal, nameStroke * (0.88 + 0.08 * band));
                 }
             }
 
@@ -387,7 +514,7 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                 half4 color = (tex2D(_MainTex, uv) + _TextureSampleAdd) * IN.color;
                 float rank = floor(_Rank + 0.5);
                 float finish = floor(_FinishType + 0.5);
-                float2 tilt = clamp(_Tilt.xy, -1.0, 1.0);
+                float2 tilt = clamp(_Tilt.xy * max(0.0, _TiltSensitivity), -1.0, 1.0);
                 // _TimeParam kept for API compat — unused for foil motion (tilt-only).
 
                 float artM = RectMaskAA(uv, _ArtRect, 0.0035);
@@ -395,6 +522,11 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                 float2 artUv = (uv - _ArtRect.xy) / max(1e-4, (_ArtRect.zw - _ArtRect.xy));
                 float2 nameUv = (uv - _NameRect.xy) / max(1e-4, (_NameRect.zw - _NameRect.xy));
                 float nameStroke = NameStrokeMask(uv, nameRegion);
+
+                int dbgView = (int)floor(_DebugView + 0.5);
+                float legacyStroke = nameStroke;
+                if (rank > 4.5)
+                    nameStroke = BakedNameStroke(uv, color.rgb);
 
                 // Rank 0: passthrough
                 if (rank < 0.5)
@@ -451,7 +583,8 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                         float edge = FrameEdge(uv, 0.020);
                         float flow = SoftBand(frac(uv.x * 2.4 + uv.y * 1.6 + tilt.x * 0.2), 0.5, 0.16);
                         float3 rim = lerp(cold, lut, flow * 0.55);
-                        color.rgb = lerp(color.rgb, rim, edge * (0.22 + 0.10 * length(tilt)) * saturate(0.35 + foilRim));
+                        float crBoost = max(0.0, _CrBorderBoost);
+                        color.rgb = lerp(color.rgb, rim, edge * (0.22 + 0.10 * length(tilt)) * saturate(0.35 + foilRim) * crBoost);
                     }
                     else
                     {
@@ -468,41 +601,61 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                     }
                 }
 
-                // Rank 5/6/7: restrained SoftLight foil from MSE real_ygo textures (no ColorDodge wash).
-                if (rank > 4.5 && rank < 5.5)
+                // V4: independent macro spectrum and MSE facets, before lettering.
+                float3 origRgb = color.rgb;
+                float dbgStructL = 0;
+                float dbgGate = 0;
+                float dbgW = 0;
+                float3 dbgFoilSrc = 0;
+                float3 dbgContrib = 0;
+                if (_FoilEnabled > 0.5 && rank > 4.5)
                 {
-                    float3 cold = float3(0.88, 0.93, 1.0);
-                    ApplyRestrainedFoil(color.rgb, uv, tilt, artM, nameRegion, _FoilCross, 3.55, 0.82, cold);
+                    ApplyFoilV4(color.rgb,uv,tilt,artM,rank,dbgStructL,dbgGate,dbgW,dbgFoilSrc,dbgContrib);
+                    if (rank > 6.5 && dbgView == 0)
+                        ApplyV4GoldBorder(color.rgb,uv,artUv,artM,tilt,origRgb);
                 }
-                else if (rank > 5.5 && rank < 6.5)
-                {
-                    float3 crimson = float3(0.94, 0.20, 0.26);
-                    ApplyRestrainedFoil(color.rgb, uv, tilt, artM, nameRegion, _FoilDiag, 3.35, 0.88, crimson);
-                }
-                else if (rank >= 6.5)
-                {
-                    float3 goldAccent = float3(1.0, 0.86, 0.32);
-                    ApplyRestrainedFoil(color.rgb, uv, tilt, artM, nameRegion, _FoilCross, 3.45, 0.86, goldAccent);
-                    // Extra gold micro-grain via _FoilGold (still SoftLight, low weight).
-                    float g = Luma(tex2D(_FoilGold, FoilUV(uv, tilt, 4.0)).rgb);
-                    float gate = saturate(0.15 + length(tilt) * 1.1) * smoothstep(0.08, 0.45, Luma(color.rgb));
-                    color.rgb = SoftLight(color.rgb, goldAccent, g * gate * 0.10);
 
-                    if (finish > 2.5)
+                // Name metal for rank >= 1 (Rank 5 cold-silver / 6 crimson / 7 gold — name strokes only).
+                // Skip under DebugView so mask/weight layers stay readable.
+                float3 beforeName = color.rgb;
+                if (rank >= 1.0 && (dbgView == 0 || dbgView == 10))
+                    ApplyNameMetal(color.rgb, nameStroke, nameUv.x, nameUv.y, tilt, rank, finish);
+
+                // Temporary Shader Debug View (foil_tuning.json global.debugView). Default 0 = off.
+                // 1=card+UV+rank  2=structL  3=gate/masks  4=tilt  5=weight  6=foilSrc  7=contrib
+                if (dbgView > 0 && rank > 4.5)
+                {
+                    if (dbgView == 1)
                     {
-                        float3 g0 = float3(0.82, 0.52, 0.06);
-                        float3 g1 = float3(1.0, 0.90, 0.35);
-                        float thick = FrameEdge(uv, 0.040);
-                        float artEdge = FrameEdge(artUv, 0.08) * artM;
-                        float3 gold = lerp(g0, g1, saturate(0.4 + length(tilt) * 0.35));
-                        color.rgb = lerp(color.rgb, gold, thick * 0.55);
-                        color.rgb = lerp(color.rgb, gold, artEdge * 0.28);
+                        float3 base = origRgb;
+                        float uGrid = abs(frac(uv.x * 8.0) - 0.5);
+                        float vGrid = abs(frac(uv.y * 8.0) - 0.5);
+                        float grid = smoothstep(0.48, 0.50, max(uGrid, vGrid));
+                        float rankBand = saturate(rank / 7.0);
+                        color.rgb = lerp(base, float3(uv.x, uv.y, rankBand), 0.55);
+                        color.rgb = lerp(color.rgb, float3(1, 1, 0), grid * 0.35);
+                        color.rgb = lerp(color.rgb, float3(0, 1, 0), artM * 0.15);
+                        color.rgb = lerp(color.rgb, float3(1, 0, 0), nameRegion * 0.20);
                     }
+                    else if (dbgView == 2)
+                        color.rgb = dbgStructL.xxx;
+                    else if (dbgView == 3)
+                        color.rgb = float3(artM, nameRegion, dbgGate);
+                    else if (dbgView == 4)
+                    {
+                        float2 t01 = tilt * 0.5 + 0.5;
+                        color.rgb = float3(t01.x, t01.y, saturate(length(tilt)));
+                    }
+                    else if (dbgView == 5)
+                        color.rgb = dbgW.xxx;
+                    else if (dbgView == 6)
+                        color.rgb = saturate(dbgFoilSrc);
+                    else if (dbgView == 7)
+                        color.rgb = saturate(dbgContrib * 8.0 + 0.02);
+                    else if (dbgView == 8) color.rgb = legacyStroke.xxx;
+                    else if (dbgView == 9) color.rgb = nameStroke.xxx;
+                    else if (dbgView == 10) color.rgb = abs(color.rgb - beforeName);
                 }
-
-                // Name metal for rank >= 1 (Rank 5 cold-silver / 6 crimson / 7 gold handled inside).
-                if (rank >= 1.0)
-                    ApplyNameMetal(color.rgb, nameStroke, nameUv.x, tilt, rank, finish);
 
                 #ifdef UNITY_UI_CLIP_RECT
                 color.a *= UnityGet2DClipping(IN.worldPosition.xy, _ClipRect);

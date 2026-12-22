@@ -20,7 +20,15 @@ namespace DeepSpaceTCG
             { Cards = cards; Fresh = fresh; Note = note; Demo = demo; }
         }
 
-        private TearShow playing;
+        private interface IOpenShow
+        {
+            bool Closed { get; }
+            void Show();
+            void Tick(float dt);
+            void Dispose(bool settle = true);
+        }
+
+        private IOpenShow playing;
         // Pixel inventory raycasts bypass Unity's UI blocker.
         private static bool AllowTooltip => Active?.playing == null || Active.playing.Closed;
 
@@ -36,6 +44,28 @@ namespace DeepSpaceTCG
             [HarmonyPrefix, HarmonyPatch(typeof(CustomUIManager), "ShowTooltip")]
             static bool Custom() => AllowTooltip;
         }
+        private int resultClosedFrame = -1;
+
+        internal static void BlockResultLeftClick(ISet<KeyCode> pressed, ISet<KeyCode> released)
+        {
+            // Keep secondary_click available for native tool unequip.
+            pressed?.Remove(KeyCode.Mouse0);
+            released?.Remove(KeyCode.Mouse0);
+        }
+
+        // The native inventory reads its own per-handler sets independently of Unity UI raycasts.
+        [HarmonyPatch(typeof(InputActionManager), "UpdateKeys")]
+        private static class ResultPointerGate
+        {
+            private static void Postfix(ISet<KeyCode> ___tempKeysPressed, ISet<KeyCode> ___tempKeysReleased)
+            {
+                var owner = Active;
+                if (owner == null || (!(owner.playing is TearShow show && show.ResultVisible) &&
+                    owner.resultClosedFrame != Time.frameCount)) return;
+                BlockResultLeftClick(___tempKeysPressed, ___tempKeysReleased);
+            }
+        }
+
         internal event Action<string> RevealSound;
 
         private void TickPresentation()
@@ -86,19 +116,19 @@ namespace DeepSpaceTCG
                     return;
                 }
                 CloseDebugPanels();
-                var panel = Panel("试撕特效预览  /  选择包内最高稀有度");
+                var panel = Panel(L.Ui("Presentation.title"));
                 int choice = CardPool.Grades.Length - 1;
-                panel.AddDropdown(CardPool.Grades, choice, i => choice = i)
-                    .AddButton("开始预览", () =>
+                panel.AddDropdown(CardPool.Grades.Select(L.Grade).ToArray(), choice, i => choice = i)
+                    .AddButton(L.Ui("Presentation.start"), () =>
                     {
                         var cards = Enumerable.Range(0, 5).Select(i =>
                         {
                             int targetRank = Math.Max(0, Math.Min(CardPool.Grades.Length - 1, choice - 4 + i));
                             return pool.Cards.First(c => CardPool.Rank(c) == targetRank);
                         }).ToList();
-                        BeginShow(null, new Batch(cards, new HashSet<string>(), "演示模式 · 未消耗卡包", true));
+                        BeginShow(null, new Batch(cards, new HashSet<string>(), L.Ui("Presentation.demo"), true));
                     })
-                    .AddButton("关闭", Close);
+                    .AddButton(L.Ui("Presentation.close"), Close);
                 var win = panel.GetWindow();
                 ElevateWindow(win, 840);
                 win.Show();
@@ -111,7 +141,7 @@ namespace DeepSpaceTCG
 
         private void Tear(GameItem pack)
         {
-            if (!CanOpen(pack)) { Report("卡包已移走或背包已锁定。"); return; }
+            if (!CanOpen(pack)) { Report(L.Ui("Presentation.locked")); return; }
             BeginShow(pack, null);
         }
 

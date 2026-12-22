@@ -1,0 +1,199 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+public static class BuildFoil {
+ static void CheckEmboss(Material m,Texture2D src,Material previous){
+  var target=RenderTexture.GetTemporary(600,840,0,RenderTextureFormat.ARGB32);
+  var pixels=new Texture2D(600,840);
+  Color32[] Draw(float strength){
+   m.SetFloat("_EtchStrength",strength);
+   RenderTexture.active=target;
+   GL.Clear(true,true,Color.clear);
+   Graphics.Blit(src,target,m,0);
+   RenderTexture.active=target;
+   pixels.ReadPixels(new Rect(0,0,600,840),0,0);
+   pixels.Apply();
+   return pixels.GetPixels32();
+  }
+  void Compare(int rank,int id,float scale,float blend,float strength,float tx,float ty){
+   if(!src.LoadImage(File.ReadAllBytes("../../Textures/cards/dstcg_"+id.ToString("000")+".png")))throw new Exception("card probe");
+   m.SetFloat("_Rank",rank);
+   m.SetFloat("_EtchScale",scale);
+   m.SetFloat("_HoloBlend",blend);
+   m.SetVector("_Tilt",new Vector4(tx,ty));
+   var off=Draw(0);
+   var on=Draw(strength);
+   // Compare local luma contrast introduced by relief, excluding printed detail.
+   long Contrast(Color32[] image){
+    int Luma(int i)=>(image[i].r-off[i].r)+2*(image[i].g-off[i].g)+(image[i].b-off[i].b);
+    long sum=0;
+    for(int i=600;i<image.Length;i++){
+     if(i%600>0) sum+=Math.Abs(Luma(i)-Luma(i-1));
+     sum+=Math.Abs(Luma(i)-Luma(i-600));
+    }
+    return sum;
+   }
+   if(previous){
+    var current=m;
+    previous.CopyPropertiesFromMaterial(current);
+    m=previous;
+    var old=Draw(strength);
+    m=current;
+    long before=Contrast(old),after=Contrast(on);
+    Debug.Log($"Contrast rank={rank} strength={strength} old={before} new={after} ratio={(double)after/before:F2}");
+    if(rank<7 && after<=before)throw new Exception("Relief contrast regression");
+    if(rank==7 && after<=0)throw new Exception("UR relief missing");
+   }
+   int pos=0,neg=0,outside=0,pairs=0;
+   int Delta(int i)=> (on[i].r+2*on[i].g+on[i].b-off[i].r-2*off[i].g-off[i].b)/4;
+   for(int i=0;i<on.Length;i++){
+    float d=((i%600+.5f)/600-.5f)*.731f+((i/600+.5f)/840-.5f)*.682f+tx*.37f+ty*.24f;
+    if(Mathf.Abs(d)>.32f && !off[i].Equals(on[i])) outside++;
+    int diff=Delta(i);
+    if(diff>=10){
+     pos++;
+     for(int j=1;j<=4;j++)
+      if((i%600+j<600 && Delta(i+j)<=-5)||(i+j*600<on.Length && Delta(i+j*600)<=-5)){pairs++;break;}
+    }
+    if(diff<=-5) neg++;
+   }
+   Debug.Log($"Emboss rank={rank} scale={scale} strength={strength} lit={pos} dark={neg} paired={pairs} outside={outside}");
+   if(rank<7 && (outside!=0||pos<500||neg<500||pairs<200))throw new Exception("Relief bounds");
+   if(rank==7 && (pos<100||neg<100))throw new Exception("UR relief bounds");
+  }
+  foreach(float strength in new[]{.25f,.32f,.40f}){
+   Compare(5,41,5,.78f,strength,.54f,-.18f);
+   Compare(6,46,3.8f,.85f,strength,.54f,-.18f);
+   Compare(7,50,4.2f,.86f,strength,.54f,-.18f);
+  }
+  Compare(5,41,5,.78f,.24f,.54f,-.18f);
+  Compare(6,46,3.8f,.85f,.22f,.54f,-.18f);
+  Compare(7,50,4.2f,.86f,.24f,.54f,-.18f);
+  Compare(5,41,3,.70f,.10f,-.46f,.1f);
+  Compare(6,46,3.5f,.76f,.14f,-.46f,.1f);
+  Compare(7,50,4,.81f,.16f,-.46f,.1f);
+  RenderTexture.active=null;
+  RenderTexture.ReleaseTemporary(target);
+  UnityEngine.Object.DestroyImmediate(pixels);
+ }
+ public static void Build(){
+  const string file="ptcg_foil.bundle", matPath="Assets/Foil/PTCG.mat";
+  var shader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Foil/PtcgFoilUI.shader");
+  var mat=new Material(shader);
+  string[] names={"glitter","grain","illusion","trainerbg","cosmos-bottom","cosmos-middle-trans","cosmos-top-trans"};
+  string[] props={"_Dust","_Grain","_Etch","_Satin","_Far","_Mid","_Near"};
+  for(int i=0;i<names.Length;i++){
+   string path="Assets/Foil/"+names[i]+".png";
+   var importer=(TextureImporter)AssetImporter.GetAtPath(path);
+   importer.npotScale=TextureImporterNPOTScale.None;
+   importer.wrapMode=TextureWrapMode.Repeat;
+   importer.mipmapEnabled=true;
+   importer.sRGBTexture=false;
+   importer.textureCompression=TextureImporterCompression.Uncompressed;
+   importer.SaveAndReimport();
+   mat.SetTexture(props[i],AssetDatabase.LoadAssetAtPath<Texture2D>(path));
+  }
+  AssetDatabase.CreateAsset(mat,matPath);
+  AssetDatabase.SaveAssets();
+  Directory.CreateDirectory("Out");
+  var manifest=BuildPipeline.BuildAssetBundles("Out",new[]{new AssetBundleBuild{assetBundleName=file,assetNames=new[]{matPath}}},
+    BuildAssetBundleOptions.StrictMode|BuildAssetBundleOptions.ChunkBasedCompression|BuildAssetBundleOptions.ForceRebuildAssetBundle,BuildTarget.StandaloneWindows64);
+  foreach(var msg in ShaderUtil.GetShaderMessages(shader)) Debug.Log(msg.severity+" "+msg.message);
+  if(!manifest||ShaderUtil.ShaderHasError(shader)) throw new Exception("Shader build failed");
+  var bundle=AssetBundle.LoadFromFile(Path.GetFullPath("Out/"+file));
+  var loaded=bundle.LoadAsset<Material>(matPath);
+  if(!loaded.shader.isSupported) throw new Exception("Unsupported GPU");
+  foreach(var prop in props) if(!loaded.GetTexture(prop)) throw new Exception(prop);
+  Debug.Log("bundle material="+loaded.shader.name+" textures="+props.Length);
+  var frame=new Rect(-220,-310,440,620);
+  foreach(string prop in new[]{"_EtchStrength","_EtchScale","_GlitterStrength","_RainbowStrength","_GoldTintStrength","_HoloBlend","_HasEvoIcon"})
+   if(!loaded.HasProperty(prop))throw new Exception(prop);
+  var node=new GameObject("Tilt probe",typeof(RectTransform));
+  var face=(RectTransform)node.transform;
+  foreach(int hz in new[]{30,60,144}){
+   Vector2 v=Vector2.zero;
+   float hover=0;
+   for(int j=0;j<hz;j++)
+    face.localRotation=DeepSpaceTCG.FoilTilt.Preview(ref v,ref hover,new Vector2(198,-248),frame,true,1f/hz);
+   loaded.SetVector("_Tilt",v);
+   var e=face.localEulerAngles;
+   if(Vector2.Distance(v,new Vector2(.9f,-.8f))>.001f || (Vector2)loaded.GetVector("_Tilt")!=v ||
+      Mathf.Abs(e.x-5.6f)>.01f || Mathf.Abs(e.y-6.3f)>.01f || Mathf.Abs(Mathf.DeltaAngle(e.z,-2.205f))>.01f)
+       throw new Exception("tilt mismatch");
+   Debug.Log("Tilt Hz="+hz+" rotation="+e.ToString("F3")+" _Tilt="+v);
+   for(int j=0;j<hz;j++)
+    face.localRotation=DeepSpaceTCG.FoilTilt.Preview(ref v,ref hover,new Vector2(240,10),frame,true,1f/hz);
+   if(v.magnitude>.001f || hover!=0 || face.localRotation!=Quaternion.identity)throw new Exception("tilt return");
+  }
+  UnityEngine.Object.DestroyImmediate(node);
+  var src=new Texture2D(2,2);
+  if(!src.LoadImage(File.ReadAllBytes("../../Textures/cards/dstcg_033.png"))) throw new Exception("sample");
+  var rt=RenderTexture.GetTemporary(420,588,0,RenderTextureFormat.ARGB32);
+  var read=new Texture2D(rt.width,rt.height);
+  var reference=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Reference/Previous.shader");
+  var previous=reference ? new Material(loaded){shader=reference} : null;
+  Color32[] plain=null;
+  for(int r=0;r<8;r++){
+   loaded.SetFloat("_Rank",r);
+   Color32[] first=null;
+   for(int k=0;k<2;k++){
+    loaded.SetVector("_Tilt",k==0?new Vector4(-.6f,.2f):new Vector4(.45f,-.45f));
+    RenderTexture.active=rt; GL.Clear(true,true,Color.clear);
+    Graphics.Blit(src,rt,loaded,0);
+    RenderTexture.active=rt;
+    read.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+    read.Apply();
+    var pix=read.GetPixels32();
+    // Lock C/U only. R(2) portrait window was corrected to [0.079..0.921, 0.528..0.894].
+    if(previous && r<2){
+     previous.CopyPropertiesFromMaterial(loaded);
+     RenderTexture.active=rt; GL.Clear(true,true,Color.clear);
+     Graphics.Blit(src,rt,previous,0); RenderTexture.active=rt;
+     read.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0); read.Apply();
+     if(!System.Linq.Enumerable.SequenceEqual(pix,read.GetPixels32()))throw new Exception("Unexpected foil change: "+r);
+     Debug.Log("Baseline identical rank="+r+" tilt="+k);
+    }
+    if(k==0){ first=pix; if(r==0) plain=pix; continue; }
+    int changes=0,outside=0;
+    for(int j=0;j<pix.Length;j++){
+     if(pix[j].Equals(first[j]))continue;
+     changes++;
+     float y=(j/rt.width+.5f)/rt.height;
+     float x=(j%rt.width+.5f)/rt.width;
+     if(y<.528f||y>.894f||x<.079f||x>.921f) outside++;
+    }
+    Debug.Log("Rank="+r+" tiltChanged="+changes+" outsideArt="+outside);
+    if((r<2?changes!=0:changes==0)||(r==2&&outside!=0))throw new Exception("Unexpected render");
+   }
+  }
+  // Verify R evo icon ellipse cutout when _HasEvoIcon=1
+  loaded.SetFloat("_Rank",2);
+  loaded.SetFloat("_HasEvoIcon",1);
+  Color32[] evoA=null,evoB=null;
+  for(int k=0;k<2;k++){
+   loaded.SetVector("_Tilt",k==0?new Vector4(-.6f,.2f):new Vector4(.45f,-.45f));
+   RenderTexture.active=rt; GL.Clear(true,true,Color.clear);
+   Graphics.Blit(src,rt,loaded,0);
+   RenderTexture.active=rt;
+   read.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+   read.Apply();
+   if(k==0) evoA=read.GetPixels32(); else evoB=read.GetPixels32();
+  }
+  int evoCenterIdx=(int)(0.86f*rt.height)*rt.width+(int)(0.11f*rt.width);
+  if(!evoA[evoCenterIdx].Equals(evoB[evoCenterIdx])) throw new Exception("Evo icon center not masked");
+  loaded.SetFloat("_HasEvoIcon",0);
+  Debug.Log("Evo icon cutout check OK");
+  loaded.SetFloat("_HoloBlend",0);
+  RenderTexture.active=rt; GL.Clear(true,true,Color.clear);
+  Graphics.Blit(src,rt,loaded,0); RenderTexture.active=rt;
+  read.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+  read.Apply();
+  if(!System.Linq.Enumerable.SequenceEqual(plain,read.GetPixels32()))throw new Exception("Foil off mismatch");
+  Debug.Log("6 tuning properties OK, UR HoloBlend=0 matches plain image");
+  RenderTexture.active=null;RenderTexture.ReleaseTemporary(rt);
+  CheckEmboss(loaded,src,previous);
+  bundle.Unload(true);
+  Debug.Log("Shader error = 0");
+ }
+}

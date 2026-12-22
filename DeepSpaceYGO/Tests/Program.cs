@@ -119,11 +119,11 @@ Check(market.Premium(Status.Hot) == 30000 && market.Premium(Status.Cold) == 5000
 var ur = pool.Find("ygo_050");
 Check(market.Price(ur, market.Premium(Status.Banned)) == 2000000 && ur.BasePrice == 1000000, "fixed base");
 var fan = new Visit { role = Role.Fan, favorite = Visit.Family(ur.Name) };
-Check(fan.OfferPercent(ur, Status.Normal) == 175 && fan.OfferPercent(ur, Status.Banned) == 0, "fan");
+Check(fan.OfferPercent(ur, Status.Normal) == 1000 && fan.OfferPercent(ur, Status.Banned) == 0, "fan");
 var pika = new Visit { role=Role.Fan, favorite=Visit.Family(pool.Find("ygo_045").Name) };
 Check(pika.favorite=="皮卡丘" && pool.Cards.Count(c=>c.Name.Contains("皮卡丘"))==9 &&
-    pool.Cards.All(c=>pika.OfferPercent(c,Status.Normal)==(c.Name.Contains("皮卡丘")?175:100)) &&
-    fan.OfferPercent(pool.Find("ygo_041"), Status.Normal)==175,"family");
+    pool.Cards.All(c=>pika.OfferPercent(c,Status.Normal)==(c.Name.Contains("皮卡丘")?1000:100)) &&
+    fan.OfferPercent(pool.Find("ygo_041"), Status.Normal)==1000,"family");
 var collector = new Visit { role = Role.Collector };
 Check(collector.OfferPercent(ur, Status.Banned) == 200 && collector.OfferPercent(pool.Find("ygo_038"), Status.Banned) == 200 && collector.OfferPercent(null, Status.Normal)==0, "collector");
 Check(new Visit { role = Role.Fighter }.OfferPercent(ur, Status.Hot) == 140, "fighter");

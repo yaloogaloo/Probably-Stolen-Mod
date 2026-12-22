@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>deep_space_tcg_expansion</ID>
+  <Name>深空当铺之成为决斗大师：拓展包合集 (DeepSpaceTCG Expansion)</Name>
+  <Author>自由的海鸥</Author>
+  <ModVersion>1.0.0</ModVersion>
+  <Description>深空当铺之成为决斗大师的图包拓展，新增新的卡包。</Description>
+  <GameVersions />
+  <Prerequisites><Mod>deep_space_tcg</Mod></Prerequisites>
+  <Assemblies><Assembly>DeepSpaceTCG.ExpansionStub.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

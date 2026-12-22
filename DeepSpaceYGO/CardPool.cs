@@ -14,7 +14,7 @@ namespace DeepSpaceYGO
 
     internal sealed class Card
     {
-        public readonly string Id, Type, TexturePath;
+        public readonly string Id, Type, Category, TexturePath;
         public string Name { get; private set; }
         public string Series { get; private set; } = "";
         public string Description { get; private set; } = "";
@@ -43,6 +43,9 @@ namespace DeepSpaceYGO
             Weight = int.Parse(fields[5], CultureInfo.InvariantCulture);
             TexturePath = fields.Length >= 7 ? fields[6] : "";
             Description = fields.Length >= 8 ? fields[7] : "";
+            Category = fields.Length >= 10 && !string.IsNullOrEmpty(fields[9])
+                ? fields[9]
+                : (Type == "魔" ? "魔法" : Type == "罠" ? "陷阱" : "效果");
             AllowedMask = allowedMask;
         }
 
@@ -51,6 +54,7 @@ namespace DeepSpaceYGO
             Id = src.Id;
             Name = src.Name;
             Type = src.Type;
+            Category = src.Category;
             Series = src.Series;
             Description = src.Description;
             TexturePath = src.TexturePath;
@@ -269,17 +273,30 @@ namespace DeepSpaceYGO
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             const string header = "id,name,type,rarity,base_price,weight";
             string trimmed = cards?.TrimStart('\uFEFF') ?? "";
-            bool hasAllowed = trimmed.StartsWith(header + ",texture_path,description,allowed_ranks", StringComparison.Ordinal);
+            bool hasCardType = trimmed.StartsWith(header + ",texture_path,description,allowed_ranks,card_type", StringComparison.Ordinal);
+            bool hasAllowed = hasCardType || trimmed.StartsWith(header + ",texture_path,description,allowed_ranks", StringComparison.Ordinal);
             bool hasDesc = hasAllowed || trimmed.StartsWith(header + ",texture_path,description", StringComparison.Ordinal);
             bool mapped = hasDesc || trimmed.StartsWith(header + ",texture_path", StringComparison.Ordinal);
-            string expectedHeader = hasAllowed
-                ? header + ",texture_path,description,allowed_ranks"
-                : (hasDesc ? header + ",texture_path,description" : (mapped ? header + ",texture_path" : header));
+            string expectedHeader = hasCardType
+                ? header + ",texture_path,description,allowed_ranks,card_type"
+                : (hasAllowed
+                    ? header + ",texture_path,description,allowed_ranks"
+                    : (hasDesc ? header + ",texture_path,description" : (mapped ? header + ",texture_path" : header)));
             var lines = Lines(cards, "cards.csv", expectedHeader);
             for (int i = 1; i < lines.Length; i++)
             {
                 string[] f;
-                if (hasAllowed)
+                if (hasCardType)
+                {
+                    var parts = lines[i].Split(',');
+                    if (parts.Length < 10) throw new FormatException($"cards.csv line {i + 1}: invalid card");
+                    f = new string[10];
+                    for (int k = 0; k < 7; k++) f[k] = parts[k].Trim();
+                    f[9] = parts[parts.Length - 1].Trim();
+                    f[8] = parts[parts.Length - 2].Trim();
+                    f[7] = string.Join(",", parts, 7, parts.Length - 9).Trim();
+                }
+                else if (hasAllowed)
                 {
                     var parts = lines[i].Split(',');
                     if (parts.Length < 9) throw new FormatException($"cards.csv line {i + 1}: invalid card");
@@ -291,7 +308,7 @@ namespace DeepSpaceYGO
                 else
                     f = Array.ConvertAll(hasDesc ? lines[i].Split(',', 8) : lines[i].Split(','), s => s.Trim());
 
-                int expectedCols = hasAllowed ? 9 : (hasDesc ? 8 : (mapped ? 7 : 6));
+                int expectedCols = hasCardType ? 10 : (hasAllowed ? 9 : (hasDesc ? 8 : (mapped ? 7 : 6)));
                 if ((f.Length != 6 && f.Length != expectedCols) || !Number(f[5], out int weight) || weight <= 0 ||
                     f[0].Length == 0 || f[1].Length == 0 || f[2].Length != 1 ||
                     !"暗光地水炎风神魔罠无草火雷超斗恶钢龙".Contains(f[2]) || !Number(f[4], out int price) || price <= 0)

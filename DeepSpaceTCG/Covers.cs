@@ -103,14 +103,23 @@ namespace DeepSpaceTCG
 
             // Native cell = 16px @ ppu=100. 4x supersample => 2x3 = 128x192 @ ppu*4, 4x3 = 256x192 @ ppu*4.
             float hiPpu = basePpu * 4f;
+            // The mod loader assigns 100 PPU regardless of the PNG resolution.
+            if (mod.Sprites.TryGetValue("lucky_card", out var lucky) && lucky != null &&
+                lucky.rect.width == 192 && lucky.rect.height == 128 && lucky.pixelsPerUnit != hiPpu)
+                mod.Sprites["lucky_card"] = Sprite.Create(lucky.texture, lucky.rect,
+                    new Vector2(.5f,.5f), hiPpu, 0, SpriteMeshType.FullRect);
             // Fit the existing 80x64 artwork into a native 3x2 slot at 16 pixels/cell.
-            var wallSprite=BuildPaddedSprite(art.DeckCase(),48,32,basePpu,padX:0,padY:0);
-            if(wallSprite!=null)
+            var scene=art.Arena();
+            if(scene!=null)
             {
-                wallSprite.texture.filterMode=FilterMode.Point;
-                mod.Sprites[DeckSprite]=wallSprite;
-                wallCase?.SetSprite(id,DeckSprite);
+                scene.filterMode=FilterMode.Point;
+                mod.Sprites["duel_arena"]=Sprite.Create(scene,new Rect(0,0,scene.width,scene.height),
+                    new Vector2(.5f,.5f),100f*scene.width/960f);
             }
+            // 3x supersample (144x96 @ basePpu*3) preserves crisp Pokeball/card outlines on 3x2 slot,
+            // while allocating an independent Texture2D immune to StarArt.Clear().
+            var boxSprite=BuildPaddedSprite(art.DeckCase(),144,96,basePpu*3f,padX:0,padY:0);
+            if(boxSprite!=null) mod.Sprites[DeckSprite]=boxSprite;
             int loadedPacks = 0;
             try
             {
@@ -122,7 +131,7 @@ namespace DeepSpaceTCG
                 }
             }
             catch (Exception ex) { log.Error($"TCG booster: {ex.Message}"); }
-            foreach (string skin in StarArt.PackSkins)
+            foreach (string skin in System.Linq.Enumerable.Concat(StarArt.PackSkins,art.Expansions.Keys))
             {
                 try
                 {
@@ -135,6 +144,26 @@ namespace DeepSpaceTCG
                 }
                 catch (Exception ex) { log.Error($"TCG pack skin {skin}: {ex.Message}"); }
             }
+            try
+            {
+                var premTex = art.PackSkin("premium_pack");
+                if (premTex != null)
+                {
+                    var sp = BuildPackSprite(premTex, 128, 192, hiPpu);
+                    if (sp != null) mod.Sprites["premium_pack"] = sp;
+                }
+            }
+            catch (Exception ex) { log.Error($"TCG premium_pack: {ex.Message}"); }
+            try
+            {
+                var tokTex = art.FoilToken();
+                if (tokTex != null)
+                {
+                    var sp = BuildPaddedSprite(tokTex, 128, 128, hiPpu, padX: 4, padY: 4);
+                    if (sp != null) mod.Sprites["foil_token"] = sp;
+                }
+            }
+            catch (Exception ex) { log.Error($"TCG foil_token: {ex.Message}"); }
             bool albumOk = false;
             try
             {
@@ -146,7 +175,7 @@ namespace DeepSpaceTCG
                 }
             }
             catch (Exception ex) { log.Error($"TCG album cover: {ex.Message}"); }
-            log.Log($"TCG 封面就绪：{loadedPacks}/{StarArt.PackSkins.Length} 款卡包皮肤 + 卡册封面={albumOk} (basePpu={basePpu}, hiPpu={hiPpu})");
+            log.Log($"TCG 封面就绪：{loadedPacks}/{StarArt.PackSkins.Length+art.Expansions.Count} 款卡包皮肤 + 卡册封面={albumOk} (basePpu={basePpu}, hiPpu={hiPpu})");
         }
 
         internal string EnsureCardItemSprite(Card card)

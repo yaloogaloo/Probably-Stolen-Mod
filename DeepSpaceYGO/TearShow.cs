@@ -12,28 +12,37 @@ namespace DeepSpaceYGO
     {
         private sealed class TearShow
         {
-            const int N = 32;
+            const int N = 32, FoilCount = 12;
             const float W = 220, H = 380, Cut = 42;
             readonly Entry owner;
             readonly GameItem pack;
             readonly CardUI ui;
             readonly Seal seal = new Seal();
             RectTransform grip, pouch, lid, guide, tray, closeBtn, foil, arrow;
-            RawImage glow;
-            Image streak;
+            Vector2 trayBasePos;
+            RawImage glow, anamorphicFlare, impactFlash, streak;
             TextMeshProUGUI skipHint;
             readonly RectTransform[] slots = new RectTransform[5], backs = new RectTransform[5];
             readonly TextMeshProUGUI[] captions = new TextMeshProUGUI[5];
-            readonly RawImage[] shadows = new RawImage[5];
+            readonly RawImage[] shadows = new RawImage[5], preGlows = new RawImage[5], urRings = new RawImage[5];
             readonly Image[,] edges = new Image[5,32];
-            readonly float[] hover = new float[5];
+            readonly float[] hover = new float[5], flipStarts = new float[5], urRingTimes = new float[5];
+            readonly bool[] urTriggered = new bool[5], cardCounted = new bool[5];
+            readonly int[] cardPrices = new int[5];
+            readonly Image[] goldFoils = new Image[FoilCount];
+            readonly Vector2[] foilOrigin = new Vector2[FoilCount], foilVel = new Vector2[FoilCount];
+            readonly float[] foilTimer = new float[FoilCount], foilSpin = new float[FoilCount];
+            float revealEnd = RevealTiming.End, urShakeTimer;
+            int targetTotal, lastShownTotal = -1;
+            float displayedTotal, totalPopTimer, totalGoldTimer;
+            Color totalBaseColor;
             readonly Color amber = RGB(0xffc670);
             bool pressing, dragged, skip, ready;
             Vector2 down;
             float packHover;
             CanvasGroup pouchAlpha, trayAlpha;
-            readonly RawImage[] tabs = new RawImage[N], beams = new RawImage[N];
-            readonly Image[] motes = new Image[N], rims = new Image[5], glints = new Image[5];
+            readonly RawImage[] tabs = new RawImage[N], beams = new RawImage[N], motes = new RawImage[N];
+            readonly Image[] rims = new Image[5], glints = new Image[5];
             readonly Image[] dashes = new Image[12];
             readonly Canvas canvas;
             readonly Camera camera;
@@ -86,16 +95,25 @@ namespace DeepSpaceYGO
                 }
             }
 
-            // Particle tints only (SR+). Trajectory/density unchanged.
+            // Particle tints (RR+ light sparks, SR/SAR/UR rich layers).
             static Color OverflowMote(int tier, int i)
             {
                 switch (tier)
                 {
+                    case 3: return Color.Lerp(RGB(0xC084FC), RGB(0xF5F3FF), (i * .37f) % 1f);
+                    case 4: return Color.Lerp(RGB(0x86EFAC), RGB(0xF0FDF4), (i * .37f) % 1f);
                     case 5: return overflowSR[overflowSR.Length - 1];
                     case 6: return moteSAR[i % moteSAR.Length];
                     case 7: return Color.Lerp(RGB(0xFFE082), RGB(0xFFF8DC), (i * .618f) % 1f);
                     default: return White;
                 }
+            }
+
+            static float BackOut(float t, float s = 1.15f)
+            {
+                t = Mathf.Clamp01(t);
+                float u = t - 1f;
+                return 1f + u * u * ((s + 1f) * u + s);
             }
 
             // Visibility lift for mid tiers on dark shutter BG (color hue unchanged).
@@ -110,11 +128,13 @@ namespace DeepSpaceYGO
             int[] ranks;
             bool announcedPeak, alternateCue, hasBack;
             string pendingAccent;
+            int pendingAccentRank = -1, lastAccentRank = -1;
+            float lastAccentTime = -10f;
             float zipEnd;
             bool consumed, settled, disposed;
             float age, finish;
             Image flash;
-            Image seamCore; // thin seal filament only; geometry fixed after create
+            RawImage seamCore; // soft-feathered seal filament only; geometry fixed after create
             TextMeshProUGUI tearHint;
             TextMeshProUGUI binderLabel,totalLabel;
             public bool Closed => disposed || ui == null || ui.OverlayRoot == null;
@@ -181,12 +201,32 @@ namespace DeepSpaceYGO
                     if(i%6==0) yield return i;
                     var b = beams[i] = Node(pouch, 0, 0, 28, 82).gameObject.AddComponent<RawImage>();
                     b.texture = owner.art.Glow(); b.raycastTarget = false; b.color = Color.clear;
-                    motes[i] = Box(pouch, 0, 0, 2 + i % 3, 2 + i % 3, Color.clear);
+                    float msz = 4 + i % 3;
+                    var mRect = Node(pouch, 0, 0, msz, msz);
+                    mRect.pivot = new Vector2(0.5f, 0.5f);
+                    var m = motes[i] = mRect.gameObject.AddComponent<RawImage>();
+                    m.texture = owner.art.Glow();
+                    m.color = Color.clear;
+                    m.raycastTarget = false;
                 }
-                // Seal filament: exact pack width W, fixed geometry; color only later.
-                seamCore = Box(pouch, 0, Cut - 1, W, 2, Color.clear);
+                // Soft-feathered seal filament centered on the cut line.
+                var seamRect = Node(pouch, 0, 0, W * 1.05f, 8f);
+                seamRect.pivot = new Vector2(0.5f, 0.5f);
+                seamRect.anchoredPosition = new Vector2(W * 0.5f, -Cut);
+                seamCore = seamRect.gameObject.AddComponent<RawImage>();
+                seamCore.texture = owner.art.Glow();
+                seamCore.color = Color.clear;
                 seamCore.raycastTarget = false;
-                // Raise motes above beams (+ seam) so dust/stars are not swallowed by glow columns.
+                float fw = W * 2.6f, fh = 34f;
+                var flareRect = Node(pouch, 0, 0, fw, fh);
+                flareRect.pivot = new Vector2(0.5f, 0.5f);
+                flareRect.anchoredPosition = new Vector2(W * 0.5f, -Cut);
+                flareRect.sizeDelta = new Vector2(fw, fh);
+                anamorphicFlare = flareRect.gameObject.AddComponent<RawImage>();
+                anamorphicFlare.texture = owner.art.Glow();
+                anamorphicFlare.color = Color.clear;
+                anamorphicFlare.raycastTarget = false;
+                // Raise motes above beams (+ seam & anamorphic flare) so dust/stars are not swallowed by glow columns.
                 for (int i = 0; i < N; i++) motes[i].transform.SetAsLastSibling();
                 yield return 0;
                 var sleeve = Node(pouch,0,0,W,H);
@@ -205,7 +245,13 @@ namespace DeepSpaceYGO
                 tearHint=Label(guide,"向右滑动撕开  /  点击封口", -40,-83,300,32,17,amber);
                 skipHint=Label(p,"点击空白处或按空格跳过",350,500,400,32,16,RGB(0xd7bc91));
                 skipHint.gameObject.SetActive(false);
-                streak=Box(pouch,0,Cut-2,W,4,Color.clear);
+                var streakRect = Node(pouch, 0, 0, W * 1.35f, 14f);
+                streakRect.pivot = new Vector2(0.5f, 0.5f);
+                streakRect.anchoredPosition = new Vector2(W * 0.5f, -Cut);
+                streak = streakRect.gameObject.AddComponent<RawImage>();
+                streak.texture = owner.art.Glow();
+                streak.color = Color.clear;
+                streak.raycastTarget = false;
                 var closeBg=Box(p,704,81,38,38,RGB(0x422f22));
                 Click(closeBg,CloseShow);
                 Label(closeBg.transform,"×",0,0,38,38,26,amber);
@@ -235,6 +281,7 @@ namespace DeepSpaceYGO
             void CreateTray()
             {
                 tray=Box(ui.Body,20,66,1060,428,RGB(0x211c19)).rectTransform;
+                trayBasePos=tray.anchoredPosition;
                 tray.SetAsFirstSibling();
                 glow.transform.SetAsFirstSibling();
                 trayAlpha = tray.gameObject.AddComponent<CanvasGroup>();
@@ -407,23 +454,55 @@ namespace DeepSpaceYGO
                     if (peak >= 2 && peak <= 4) aScale *= Mathf.Lerp(1f, 1.18f, along);
                     c.a = Mathf.Clamp01(open * power * baseA * aScale);
                     b.color = c;
-                    if (peak >= 5)
+                    if (peak >= 3)
                     {
                         float dens = MoteDensity(peak);
-                        float t = (age * (.45f + .18f * (i % 4)) + i * .618f) % 1;
-                        // Ease-out along the same path: fast start, damped coast (emit origin unchanged).
-                        float eased = 1f - (1f - t) * (1f - t);
+                        float tierScale = peak >= 5 ? 1f : (peak == 4 ? 0.55f : 0.38f);
                         Color mote = OverflowMote(peak, i);
-                        bool star = i % 5 == 0; // ~20% brighter stars, ~80% fine dust
-                        float pulse = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(t * Mathf.PI)), 1f / dens);
-                        float lifeFade = t > .55f ? Mathf.Clamp01(1f - (t - .55f) / .45f) : 1f;
-                        float moteBoost = (peak == 7 ? 1.12f : 1f) * (star ? 1.15f : .9f);
-                        mote.a = Mathf.Clamp01(power * open * pulse * moteBoost * lifeFade);
-                        motes[i].color = mote;
-                        float sz = star ? (5.5f + i % 3) * dens : (1.15f + .35f * (i % 3)) * dens;
-                        motes[i].rectTransform.sizeDelta = new Vector2(sz, sz);
-                        motes[i].rectTransform.anchoredPosition = new Vector2(x + 12 * eased * Mathf.Sin(i), -Cut + eased * height * .8f);
-                        motes[i].rectTransform.localEulerAngles = new Vector3(0, 0, age * 80 + i * 21);
+                        if (i < 22)
+                        {
+                            // Layer A: fast tiny outward-spreading sparks near the seam.
+                            float au = (i + .5f) / 22f;
+                            float ax = au * W;
+                            float aOpen = Mathf.Clamp01((progress - au) * 22f + .5f);
+                            float speed = 1.65f + .70f * ((i * 7 % 11) / 10f);
+                            float t = (age * speed + i * .618f) % 1f;
+                            float eased = 1f - (1f - t) * (1f - t);
+                            float hSpan = 35f + 47f * ((i * 5 % 13) / 12f);
+                            float sz = (4.0f + 2.5f * ((i * 3 % 7) / 6f)) * (peak >= 5 ? Mathf.Min(1.2f, dens) : 0.9f);
+                            float dir = (au - .5f) * 2f;
+                            if (Mathf.Abs(dir) < .15f) dir = (i % 2 == 0 ? .25f : -.25f);
+                            float spread = dir * (14f + 18f * ((i * 3 % 9) / 8f)) * eased;
+                            float pulse = Mathf.Sin(t * Mathf.PI);
+                            float lifeFade = t > .6f ? Mathf.Clamp01(1f - (t - .6f) / .4f) : 1f;
+                            mote.a = Mathf.Clamp01(power * aOpen * pulse * lifeFade * tierScale * (peak == 7 ? 1.15f : 1f));
+                            motes[i].color = mote;
+                            motes[i].rectTransform.sizeDelta = new Vector2(sz, sz);
+                            motes[i].rectTransform.anchoredPosition = new Vector2(ax + spread, -Cut + eased * hSpan * Mathf.Clamp01(power + .25f));
+                            motes[i].rectTransform.localEulerAngles = new Vector3(0, 0, age * 110f + i * 29f);
+                        }
+                        else
+                        {
+                            // Layer B: slower drifting elongated light streaks.
+                            int j = i - 22;
+                            float bu = (j + .5f) / 10f;
+                            float bx = bu * W;
+                            float bOpen = Mathf.Clamp01((progress - bu) * 10f + .5f);
+                            float speed = 0.65f + .30f * ((j * 7 % 10) / 9f);
+                            float t = (age * speed + j * .373f) % 1f;
+                            float eased = 1f - (1f - t) * (1f - t);
+                            float hSpan = 95f + 73f * ((j * 3 % 9) / 8f);
+                            float sw = 4.0f + 0.8f * (j % 3);
+                            float sh = 14f + 12f * ((j * 5 % 7) / 6f);
+                            float sway = Mathf.Sin(age * 2.8f + j * 1.7f) * (6f + 5f * t);
+                            float fadeIn = Mathf.Clamp01(t / .18f);
+                            float fadeOut = Mathf.Clamp01((1f - t) / .32f);
+                            mote.a = Mathf.Clamp01(power * bOpen * fadeIn * fadeOut * tierScale * (peak >= 6 ? .92f : .78f));
+                            motes[i].color = mote;
+                            motes[i].rectTransform.sizeDelta = new Vector2(sw, sh);
+                            motes[i].rectTransform.anchoredPosition = new Vector2(bx + sway, -Cut + eased * hSpan * Mathf.Clamp01(power + .25f));
+                            motes[i].rectTransform.localEulerAngles = new Vector3(0, 0, -sway * .6f);
+                        }
                     }
                     else motes[i].color = Color.clear;
                 }
@@ -435,6 +514,17 @@ namespace DeepSpaceYGO
                     var core = new Color(1f, 1f, .98f, 0f);
                     core.a = Mathf.Clamp01(seam * (peak <= 1 ? .2f : peak < 5 ? .55f : .85f));
                     seamCore.color = core;
+                }
+                if (anamorphicFlare != null)
+                {
+                    Color flare = Color.Lerp(OverflowTint(peak, 0.75f, (age * 0.6f) % 1f), White, 0.45f);
+                    float breath = 0.86f + 0.14f * Mathf.Sin(age * 6.5f);
+                    float flareBase = peak <= 1 ? 0.24f : peak < 5 ? 0.52f : 0.82f;
+                    flare.a = Mathf.Clamp01(progress * fade * (1f + .36f * boost) * flareBase * breath);
+                    anamorphicFlare.color = flare;
+                    float sx = (0.65f + 0.55f * progress) * (0.94f + 0.06f * Mathf.Sin(age * 4.8f + 0.7f));
+                    float sy = 0.85f + 0.35f * progress;
+                    anamorphicFlare.rectTransform.localScale = new Vector3(sx, sy, 1f);
                 }
             }
 
@@ -481,6 +571,18 @@ namespace DeepSpaceYGO
             IEnumerator<int> PrepareTray(Batch demo)
             {
                 DrawCards(demo);
+                float cur = 0.81f;
+                for (int i = 0; i < 5; i++)
+                {
+                    if (i > 0) cur += 0.17f;
+                    if (ranks[i] == 6) cur += (i == 0 ? 0.18f : 0.20f);
+                    else if (ranks[i] == 7) cur += (i == 0 ? 0.24f : 0.28f);
+                    flipStarts[i] = cur;
+                    urRingTimes[i] = -1f;
+                    urTriggered[i] = false;
+                    cardCounted[i] = false;
+                }
+                revealEnd = flipStarts[4] + 0.30f;
                 yield return 0;
                 CreateTray();
                 Frame();
@@ -488,19 +590,47 @@ namespace DeepSpaceYGO
                 var cardBack=owner.art.CardBack();
                 hasBack=cardBack!=null;
                 if(!hasBack) owner.log.Warning("Missing Textures/card_back.png; using scaled reveal");
+                // Create UR back-layer radial rings & gold foil specks before slots so they sit strictly behind card art & text.
+                for (int i = 0; i < 5; i++)
+                {
+                    if (ranks[i] != 7) continue;
+                    var urRect = Node(tray, 0, 0, 220f, 220f);
+                    urRect.pivot = new Vector2(0.5f, 0.5f);
+                    urRect.anchoredPosition = new Vector2(120f + 205f * i, -223f);
+                    urRings[i] = urRect.gameObject.AddComponent<RawImage>();
+                    urRings[i].texture = owner.art.Glow();
+                    urRings[i].color = Color.clear;
+                    urRings[i].raycastTarget = false;
+                }
+                for (int k = 0; k < FoilCount; k++)
+                {
+                    foilTimer[k] = -1f;
+                    if (peak != 7) continue;
+                    goldFoils[k] = Box(tray, 0, 0, 4, 4, Color.clear);
+                    goldFoils[k].raycastTarget = false;
+                }
                 yield return 0;
-                long totalValue=0;
                 for(int i=0;i<5;i++)
                 {
                     var c=batch.Cards[i];
                     float x=30+i*205;
                     int price=owner.market.Price(c,owner.market.Premium(owner.league.StatusOf(c,owner.pool)));
-                    totalValue+=price;
+                    cardPrices[i]=price;
                     shadows[i]=Node(tray,x-12,326,204,52).gameObject.AddComponent<RawImage>();
                     shadows[i].texture=owner.art.Glow();
                     shadows[i].raycastTarget=false;
                     captions[i]=Label(tray,$"{c.DisplayRarity}  ·  {price:N0}¢",x-8,365,196,38,19,amber);
                     var slot=slots[i]=Node(tray,x+20,122,140,202);
+                    if (ranks[i] >= 5)
+                    {
+                        var pgRect = Node(slot, 0, 0, 176f, 240f);
+                        pgRect.pivot = new Vector2(0.5f, 0.5f);
+                        pgRect.anchoredPosition = new Vector2(70f, -101f);
+                        preGlows[i] = pgRect.gameObject.AddComponent<RawImage>();
+                        preGlows[i].texture = owner.art.Glow();
+                        preGlows[i].color = Color.clear;
+                        preGlows[i].raycastTarget = false;
+                    }
                     var face=rims[i]=ui.Face(slot,c,0,0,1);
                     Click(face,()=>owner.ShowCardZoom(c));
                     // Dynamic foil on tear results; slot already owns hover tilt.
@@ -529,8 +659,23 @@ namespace DeepSpaceYGO
                     }
                     if(i<4) yield return i+1;
                 }
-                totalLabel=Label(tray,$"{totalValue:N0}¢",178,11,440,54,33,RGB(0xffd37e));
+                totalLabel=Label(tray,"0¢",178,11,440,54,33,RGB(0xffd37e));
                 totalLabel.alignment=TextAlignmentOptions.MidlineLeft;
+                totalLabel.alpha=0f;
+                totalBaseColor=totalLabel.color;
+                targetTotal=0;
+                displayedTotal=0f;
+                lastShownTotal=0;
+                var flashRect = Node(ui.Body, 0, 0, 960, 960);
+                flashRect.anchorMin = flashRect.anchorMax = new Vector2(.5f, .5f);
+                flashRect.pivot = new Vector2(0.5f, 0.5f);
+                flashRect.anchoredPosition = Vector2.zero;
+                impactFlash = flashRect.gameObject.AddComponent<RawImage>();
+                impactFlash.texture = owner.art.Glow();
+                impactFlash.color = Color.clear;
+                impactFlash.raycastTarget = false;
+                impactFlash.rectTransform.localScale = Vector3.one * 0.35f;
+                impactFlash.transform.SetAsLastSibling();
                 if (peak == 7 && ui.OverlayRoot != null)
                 {
                     flash = Box(ui.OverlayRoot.transform, -4000, -4000, 8000, 8000, Color.clear);
@@ -543,10 +688,13 @@ namespace DeepSpaceYGO
                 if(pendingAccent!=null && age>=zipEnd)
                 {
                     ModHelper.PlaySound2(owner.id,pendingAccent);
+                    lastAccentRank=pendingAccentRank;
+                    lastAccentTime=age;
                     pendingAccent=null;
+                    pendingAccentRank=-1;
                 }
-                if(before>=RevealTiming.End) return;
-                var cues=PackAudio.Crossed(before,finish,ranks);
+                if(before>=revealEnd) return;
+                var cues=PackAudio.Crossed(before,finish,ranks,flipStarts);
                 // The native channels interrupt themselves. Keep flips separate from
                 // the zipper (2) and impact (3), then alternate rare-card accents.
                 if(cues.flip) ModHelper.PlaySound(owner.id,"flip");
@@ -555,11 +703,34 @@ namespace DeepSpaceYGO
                 bool firstPeak=rank==peak && !announcedPeak;
                 if(rank>=5 || (firstPeak && rank>=2))
                 {
-                    string cue=PackAudio.Cue(rank);
-                    if(alternateCue) ModHelper.PlaySound3(owner.id,cue);
-                    else if(age<zipEnd) pendingAccent=cue;
-                    else ModHelper.PlaySound2(owner.id,cue);
-                    alternateCue=!alternateCue;
+                    bool suppressClash = (age - lastAccentTime) < 0.14f && rank < lastAccentRank;
+                    if (!suppressClash)
+                    {
+                        string cue=PackAudio.Cue(rank);
+                        if(alternateCue)
+                        {
+                            ModHelper.PlaySound3(owner.id,cue);
+                            lastAccentRank=rank;
+                            lastAccentTime=age;
+                            alternateCue=false;
+                        }
+                        else if(age<zipEnd)
+                        {
+                            if(rank>=pendingAccentRank)
+                            {
+                                pendingAccent=cue;
+                                pendingAccentRank=rank;
+                            }
+                            alternateCue=true;
+                        }
+                        else
+                        {
+                            ModHelper.PlaySound2(owner.id,cue);
+                            lastAccentRank=rank;
+                            lastAccentTime=age;
+                            alternateCue=true;
+                        }
+                    }
                 }
                 if(firstPeak)
                 {
@@ -601,27 +772,120 @@ namespace DeepSpaceYGO
                 return t;
             }
 
+            void TriggerUrImpact(int i)
+            {
+                urRingTimes[i] = 0f;
+                urShakeTimer = 0.24f;
+                Vector2 origin = new Vector2(120f + 205f * i, -223f);
+                for (int k = 0; k < FoilCount; k++)
+                {
+                    if (goldFoils[k] == null) continue;
+                    float angle = (k / (float)FoilCount) * Mathf.PI * 2f + 0.23f * k;
+                    float r = 24f + (k % 4) * 14f;
+                    foilOrigin[k] = origin + new Vector2(Mathf.Cos(angle) * r, Mathf.Sin(angle) * r * 0.7f + 35f);
+                    foilVel[k] = new Vector2(Mathf.Cos(angle) * (28f + (k % 3) * 18f), -(55f + (k % 4) * 22f));
+                    foilTimer[k] = 0f;
+                    foilSpin[k] = (k % 2 == 0 ? 1f : -1f) * (140f + (k % 5) * 45f);
+                    goldFoils[k].rectTransform.sizeDelta = new Vector2(3f + (k % 4), 3f + ((k + 2) % 4));
+                }
+            }
+
             void AnimateCard(int i,float dt)
             {
                 var slot=slots[i];
-                float fly=Mathf.SmoothStep(0,1,RevealTiming.Flight(i,finish));
-                float turn=RevealTiming.Flip(i,finish);
+                float t=RevealTiming.Flight(i,finish);
+                float fly=Mathf.SmoothStep(0f,1f,t);
+                float turn=Mathf.Clamp01((finish-flipStarts[i])/0.26f);
                 bool front=!hasBack || turn>=.5f;
+                int rank=ranks[i];
                 if(backs[i].gameObject.activeSelf==front) backs[i].gameObject.SetActive(!front);
                 if(rims[i].gameObject.activeSelf!=front) rims[i].gameObject.SetActive(front);
-                slot.anchoredPosition=Vector2.Lerp(new Vector2(530,-114),new Vector2(120+205*i,-223),fly)
-                    + Vector2.up*50*Mathf.Sin(fly*Mathf.PI);
+
+                // Arc entry with BackOut overshoot damping + subtle lateral arc.
+                float arcSin=Mathf.Sin(t*Mathf.PI);
+                Vector2 pos=Vector2.LerpUnclamped(new Vector2(530f,-114f),new Vector2(120f+205f*i,-223f),BackOut(t,1.15f))
+                    + Vector2.up*(56f*arcSin)
+                    + Vector2.right*((i-2)*14f*arcSin);
+
+                // Pre-flip anticipation glow + restrained micro-tremble for Rank >= 5.
+                if(!front && t>0.65f && rank>=5)
+                {
+                    float glowIn=Mathf.Clamp01((t-0.65f)/0.35f);
+                    float breath=.5f+.5f*Mathf.Sin(age*(rank==7?7.5f:rank==6?6.2f:5.0f)+i*1.3f);
+                    if(preGlows[i]!=null)
+                    {
+                        Color gc=rank==7?RGB(0xFFD86B):rank==6?RGB(0xD8B4FE):RGB(0xFF6B6B);
+                        gc.a=(rank==7?Mathf.Lerp(0.38f,0.72f,breath):rank==6?Mathf.Lerp(0.30f,0.58f,breath):Mathf.Lerp(0.22f,0.46f,breath))*glowIn;
+                        preGlows[i].color=gc;
+                        preGlows[i].rectTransform.localScale=Vector3.one*Mathf.Lerp(0.97f,1.05f,breath);
+                    }
+                    float tremble=(rank==7?2.1f:rank==6?1.5f:1.0f)*glowIn;
+                    pos+=new Vector2(Mathf.Sin(age*47f+i*3.1f),Mathf.Cos(age*53f+i*2.3f))*tremble;
+                }
+                else if(preGlows[i]!=null && preGlows[i].color.a>0f)
+                {
+                    preGlows[i].color=Color.clear;
+                }
+
+                // Rank 6-7 pre-flip anticipation lift & scale boost.
+                float preScale=1f;
+                if(rank>=6)
+                {
+                    float pause=rank==7?0.26f:0.19f;
+                    float preStart=flipStarts[i]-pause;
+                    float lift=0f;
+                    if(finish>=preStart && finish<flipStarts[i])
+                        lift=Mathf.SmoothStep(0f,1f,(finish-preStart)/pause);
+                    else if(finish>=flipStarts[i] && turn<1f)
+                        lift=1f-Mathf.SmoothStep(0f,1f,turn);
+                    if(lift>0f)
+                    {
+                        pos+=Vector2.up*(lift*(rank==7?14f:10f));
+                        preScale=1f+lift*(rank==7?0.08f:0.06f);
+                    }
+                }
+
+                slot.anchoredPosition=pos;
                 hover[i]=Tilt(slot,ready && owner.zoomOverlay==null,hover[i],dt);
+                if(t<1f)
+                {
+                    float entryRot=(i-2)*-6.5f*(1f-fly)+Mathf.Sin(t*Mathf.PI*2f)*(1f-t)*2.0f;
+                    slot.localRotation=Quaternion.Euler(0f,0f,entryRot);
+                }
+
                 float rebound=.07f*Mathf.Sin(Mathf.Clamp01((turn-.5f)*2)*Mathf.PI);
-                float scale=1.27f*fly*(1+rebound+.05f*hover[i]);
+                float scale=1.27f*fly*(1+rebound+.05f*hover[i])*preScale;
                 if(!hasBack) scale*=Mathf.Lerp(.32f,1,turn);
                 slot.localScale=new Vector3(scale*(hasBack?Mathf.Abs(Mathf.Cos(turn*Mathf.PI)):1),scale,1);
                 shadows[i].color=new Color(0,0,0,.85f*fly);
                 captions[i].alpha=Mathf.Clamp01((turn-.5f)*2);
-                int rank=CardPool.Rank(batch.Cards[i]);
                 if(!front) return;
+
+                if(!cardCounted[i])
+                {
+                    cardCounted[i]=true;
+                    targetTotal+=cardPrices[i];
+                    totalPopTimer=0.22f;
+                    if(rank>=6) totalGoldTimer=0.55f;
+                }
+                if(rank==7 && !urTriggered[i])
+                {
+                    urTriggered[i]=true;
+                    TriggerUrImpact(i);
+                }
+
+                // Former diagonal glint band swept via finish/age — disabled (foil via ApplyFoil/shader).
+                if(glints[i]!=null) { glints[i].color=Color.clear; glints[i].enabled=false; }
                 if(rank<2) { rims[i].color=RGB(0x675849); return; }
                 float pulse=.5f+.5f*Mathf.Sin(age*4+i);
+                if(rank==7)
+                {
+                    // Keep steady-state UR tray rim restrained after the burst ring settles.
+                    Color urRim=Color.Lerp(RGB(0x8C6B28),lights[7],.28f+.22f*pulse);
+                    urRim.a=.55f+.15f*pulse;
+                    rims[i].color=urRim;
+                    return;
+                }
                 Color c=rank==6?Color.HSVToRGB((age*.32f+i*.15f)%1,.75f,1):lights[rank];
                 rims[i].color=Color.Lerp(c,White,.12f+.44f*pulse);
                 if(rank==6)
@@ -631,8 +895,6 @@ namespace DeepSpaceYGO
                         tint.a=.45f+.5f*pulse;
                         edges[i,k].color=tint;
                     }
-                // Former diagonal glint band swept via finish/age — disabled (foil via ApplyFoil/shader).
-                if(glints[i]!=null) { glints[i].color=Color.clear; glints[i].enabled=false; }
             }
 
             public void Tick(float dt)
@@ -697,9 +959,35 @@ namespace DeepSpaceYGO
                     if(Closed) return;
                 }
                 float before=finish;
-                finish=skip?RevealTiming.End:finish+Mathf.Max(.0001f,dt);
+                finish=skip?revealEnd:finish+Mathf.Max(.0001f,dt);
                 skip=false;
                 PlayReveal(before);
+                if(impactFlash!=null)
+                {
+                    if(finish>0f && finish<0.22f)
+                    {
+                        float peakAlpha=peak>=6?0.88f:peak>=4?0.72f:0.56f;
+                        Color fc=Color.Lerp(White,RGB(0xFFF3C4),peak>=5?0.55f:0.25f);
+                        if(finish<=0.055f)
+                        {
+                            float u=finish/0.055f;
+                            impactFlash.rectTransform.localScale=Vector3.one*Mathf.Lerp(0.35f,1.95f,u);
+                            fc.a=peakAlpha*u;
+                        }
+                        else
+                        {
+                            float u=(finish-0.055f)/0.165f;
+                            float fade=1f-u;
+                            impactFlash.rectTransform.localScale=Vector3.one*Mathf.Lerp(1.95f,2.40f,u);
+                            fc.a=peakAlpha*fade*fade;
+                        }
+                        impactFlash.color=fc;
+                    }
+                    else if(impactFlash.color.a>0f)
+                    {
+                        impactFlash.color=Color.clear;
+                    }
+                }
                 if(pouch.gameObject.activeSelf)
                 {
                     float fly=Mathf.Clamp01(finish/.38f);
@@ -718,11 +1006,103 @@ namespace DeepSpaceYGO
                     }
                 }
                 trayAlpha.alpha=Mathf.SmoothStep(0,1,(finish-.09f)/.32f);
-                ready=finish>=RevealTiming.End;
-                totalLabel.alpha=Mathf.Clamp01((RevealTiming.Flip(4,finish)-.5f)*2);
+                ready=finish>=revealEnd;
                 if(ready && skipHint.gameObject.activeSelf) skipHint.gameObject.SetActive(false);
                 if(ready && !Input.GetMouseButton(0)) trayAlpha.blocksRaycasts=true;
                 for(int i=0;i<5;i++) AnimateCard(i,dt);
+
+                // UR back-layer radial rings, tray micro-shake & drifting gold foil specks.
+                for(int i=0;i<5;i++)
+                {
+                    if(urRings[i]==null || urRingTimes[i]<0f) continue;
+                    urRingTimes[i]+=dt;
+                    float u=urRingTimes[i]/0.55f;
+                    if(u>=1f)
+                    {
+                        urRings[i].color=Color.clear;
+                        urRingTimes[i]=-1f;
+                    }
+                    else
+                    {
+                        float sc=Mathf.Lerp(0.45f,2.65f,1f-(1f-u)*(1f-u));
+                        urRings[i].rectTransform.localScale=Vector3.one*sc;
+                        Color rc=RGB(0xFFE082);
+                        float fade=1f-u;
+                        rc.a=0.85f*fade*fade;
+                        urRings[i].color=rc;
+                    }
+                }
+                if(urShakeTimer>0f)
+                {
+                    urShakeTimer=Mathf.Max(0f,urShakeTimer-dt);
+                    float u=urShakeTimer/0.24f;
+                    float amp=4.5f*u*u;
+                    tray.anchoredPosition=trayBasePos+new Vector2(Mathf.Sin(age*95f)*amp,Mathf.Cos(age*113f)*amp*0.8f);
+                    if(urShakeTimer<=0f) tray.anchoredPosition=trayBasePos;
+                }
+                for(int k=0;k<FoilCount;k++)
+                {
+                    if(goldFoils[k]==null || foilTimer[k]<0f) continue;
+                    foilTimer[k]+=dt;
+                    float t=foilTimer[k]/1.1f;
+                    if(t>=1f)
+                    {
+                        goldFoils[k].color=Color.clear;
+                        foilTimer[k]=-1f;
+                    }
+                    else
+                    {
+                        float el=foilTimer[k];
+                        float flutter=Mathf.Sin(el*7.5f+k*1.9f)*14f*t;
+                        goldFoils[k].rectTransform.anchoredPosition=foilOrigin[k]+new Vector2(foilVel[k].x*el*0.7f+flutter,foilVel[k].y*el-24f*el*el);
+                        goldFoils[k].rectTransform.localEulerAngles=new Vector3(0f,0f,foilSpin[k]*el);
+                        Color gc=Color.Lerp(RGB(0xFFD54F),RGB(0xFFF8DC),(k*0.37f)%1f);
+                        float fade=t<0.12f?t/0.12f:Mathf.Clamp01(1f-(t-0.55f)/0.45f);
+                        gc.a=0.92f*fade;
+                        goldFoils[k].color=gc;
+                    }
+                }
+
+                // Total value rolling counter, pop-bounce & Rank 6-7 warm-gold highlight.
+                bool anyCounted=cardCounted[0]||cardCounted[1]||cardCounted[2]||cardCounted[3]||cardCounted[4];
+                totalLabel.alpha=anyCounted?1f:Mathf.Clamp01((finish-flipStarts[0]-0.10f)/0.18f);
+                if(displayedTotal<targetTotal)
+                {
+                    if(finish>=revealEnd && targetTotal-displayedTotal<1f)
+                        displayedTotal=targetTotal;
+                    else
+                        displayedTotal=Mathf.MoveTowards(displayedTotal,targetTotal,Mathf.Max(120f,(targetTotal-displayedTotal)*9.5f)*dt);
+                }
+                int shown=Mathf.RoundToInt(displayedTotal);
+                if(shown!=lastShownTotal)
+                {
+                    lastShownTotal=shown;
+                    totalLabel.text=$"{shown:N0}¢";
+                }
+                if(totalPopTimer>0f)
+                {
+                    totalPopTimer=Mathf.Max(0f,totalPopTimer-dt);
+                    float u=1f-totalPopTimer/0.22f;
+                    totalLabel.rectTransform.localScale=Vector3.one*(1f+0.18f*Mathf.Sin(u*Mathf.PI));
+                }
+                else if(totalLabel.rectTransform.localScale.x!=1f)
+                {
+                    totalLabel.rectTransform.localScale=Vector3.one;
+                }
+                if(totalGoldTimer>0f)
+                {
+                    totalGoldTimer=Mathf.Max(0f,totalGoldTimer-dt);
+                    float u=totalGoldTimer/0.55f;
+                    Color tc=Color.Lerp(totalBaseColor,RGB(0xFFE57F),u*u);
+                    tc.a=totalLabel.alpha;
+                    totalLabel.color=tc;
+                }
+                else if(totalLabel.color.r!=totalBaseColor.r || totalLabel.color.g!=totalBaseColor.g || totalLabel.color.b!=totalBaseColor.b)
+                {
+                    Color tc=totalBaseColor;
+                    tc.a=totalLabel.alpha;
+                    totalLabel.color=tc;
+                }
                 if (binderLabel != null && trayAlpha.blocksRaycasts)
                 {
                     var label=binderLabel;

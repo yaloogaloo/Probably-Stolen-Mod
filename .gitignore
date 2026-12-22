@@ -6,6 +6,7 @@
 **/obj/
 dist/
 release/
+releases/
 *.nupkg
 *.snupkg
 *.zip
@@ -13,7 +14,8 @@ release/
 *.rar
 
 # Local validation data, runtime logs, and save backups
-/validation/
+validation/
+**/validation/
 *.log
 *.es3
 *.es3.bak
@@ -37,6 +39,7 @@ release/
 .env
 .env.*
 !.env.example
+steam_appid.txt
 
 # OS and temporary files
 Thumbs.db
@@ -54,8 +57,15 @@ __pycache__/
 
 # Local logs, release archives, backups, and build packages
 logs/
-releases/
 backups/
 _backups/
 package/
 .test/
+
+# Unity local caches (DeepSpaceYGO and similar)
+**/Library/
+**/Temp/
+**/UserSettings/
+**/AssetBundles/
+DeepSpaceYGO/UnityFoilBuilder/Assets/Bundles/
+DeepSpaceYGO/UnityFoilBuilder/Assets/Bundles.meta

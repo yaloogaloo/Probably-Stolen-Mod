@@ -36,10 +36,10 @@ namespace DeepSpaceYGO
         internal static bool Commit(Album album,Card card,SlotMarker slot)
         {
             var item=slot?.item;
-            if(card==null || album.StoredCount(card.Id)<=0 || !Valid(slot,item) ||
+            if(card==null || album.StoredCount(card)<=0 || !Valid(slot,item) ||
                item.identifier!=Market.Prefix+card.Id || slot.inventory.IsInsertLocked()) return false;
             if(slot.TryAcceptOnce(1)!=1 || item.parentInventory!=slot.inventory) return false;
-            album.TakeOneStored(card.Id);
+            album.TakeOneStored(card);
             return true;
         }
     }
@@ -74,7 +74,11 @@ namespace DeepSpaceYGO
         GameItem Spawn()
         {
             var item=ModHelper.SpawnItem(Market.Prefix+Card.Id);
-            if(item!=null) ModHelper.SetItemOwnerShip(item,true);
+            if(item!=null)
+            {
+                Entry.Active?.Configure(item,Card);
+                ModHelper.SetItemOwnerShip(item,true);
+            }
             return item;
         }
 

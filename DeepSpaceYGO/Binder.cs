@@ -46,13 +46,13 @@ namespace DeepSpaceYGO
 
         private void AbsorbCardIntoAlbum(GameItem item)
         {
-            if (item == null || item.identifier == null) return;
-            if (!catalog.TryGetValue(item.identifier, out var card) || card == null) return;
+            var card = ResolveCard(item);
+            if (item == null || card == null) return;
             int count = Math.Max(1, item.unitCount);
-            album.AddStored(card.Id, count);
+            album.AddStored(card, count);
             SaveAlbumState();
             item.Destroy();
-            log.Log($"已将 {card.Name} ×{count} 收入游戏王卡册");
+            log.Log($"已将 {card.Name}（{card.DisplayRarity}） ×{count} 收入游戏王卡册");
             if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
                 ShowAlbum();
         }

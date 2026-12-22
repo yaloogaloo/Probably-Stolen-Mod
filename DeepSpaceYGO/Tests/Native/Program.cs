@@ -254,7 +254,7 @@ static void Run()
             Console.WriteLine("PASS: collector interest for 531 real prices; AR 344 accepted at budget 2000; luxury SR+ only");
         }
         if (picky.GetBudget() != visit.budget || Entry.Decision(picky, pack) != (role!=Role.Collector) ||
-            Entry.Decision(picky, common) != (role!=Role.Collector) || Entry.Decision(picky, expensive) != (role==Role.Collector) ||
+            Entry.Decision(picky, common) != (role!=Role.Collector) || Entry.Decision(picky, expensive) != true ||
             Entry.Decision(picky, banned) != (role==Role.Collector) ||
             preference(banned)!=(role==Role.Collector)) throw new Exception(role.ToString());
     }
@@ -308,17 +308,17 @@ static void Run()
         FanBonusFeature.Remove(item,bonus);
         if(retail)item.RemoveItemFeature(retailFeature);
         var lines=rows.SelectMany(r=>r.Item2).Select(f=>f.GetPublicDisplay()).ToArray();
-        if(lines.Count(l=>l==(strength?"-强度加成 (+40%)":"-情怀加成 (+75%)"))!=(match?1:0) ||
+        if(lines.Count(l=>l==(strength?"-强度加成 (+40%)":"-情怀加成 (+900%)"))!=(match?1:0) ||
            (retail && lines.First()!="-零售加价 (+15%)") || item.itemFeatures.Count!=0)
             throw new Exception("breakdown "+string.Join("|",lines));
         return (long)compose.Invoke(null,new object[]{strength?300L:100L,args[0],args[1],args[2],0,0});
     }
     if(Quote(other,false,true,true)!=420 || Quote(other,true,true,true)!=465) throw new Exception("fighter quote");
     Console.WriteLine("PASS: strength 300 -> 420, retail -> 465, no leaked modifier");
-    if(Quote(favorite,false,true)!=175 || Quote(favorite,true,true)!=190 ||
-       Quote(favorite,true,true)+Quote(other,true,false)!=305 || Quote(other,false,false)!=100)
+    if(Quote(favorite,false,true)!=1000 || Quote(favorite,true,true)!=1015 ||
+       Quote(favorite,true,true)+Quote(other,true,false)!=1130 || Quote(other,false,false)!=100)
         throw new Exception("market pricing");
-    Console.WriteLine("PASS: native interests, native section and pricing 100 -> 175 / 190, mixed 305, no feature leak");
+    Console.WriteLine("PASS: native interests, native section and pricing 100 -> 1000 / 1015, mixed 1130, no feature leak");
     Entry.Active = null;
     Console.WriteLine($"PASS: {catalog.Count} native save node round trips, prices, 4 buyer budgets and filters");
     directory.Add(Entry.PrizeId,()=>entry.ConfigurePrize(new Model(Entry.PrizeId){uniqueId=++serial}));

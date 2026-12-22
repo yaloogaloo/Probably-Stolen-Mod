@@ -1,0 +1,20 @@
+[
+  {
+    "id": "champion",
+    "title_key": "champion.title",
+    "body_key": "champion.body",
+    "image": "news_champion.png"
+  },
+  {
+    "id": "ban",
+    "title_key": "ban.title",
+    "body_key": "ban.body",
+    "image": ""
+  },
+  {
+    "id": "market",
+    "title_key": "market.title",
+    "body_key": "market.body",
+    "image": "news_market.png"
+  }
+]

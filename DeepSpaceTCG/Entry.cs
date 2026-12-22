@@ -1,4 +1,6 @@
 using System;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 using System.Collections.Generic;
 using HarmonyLib;
 
@@ -15,6 +17,8 @@ namespace DeepSpaceTCG
         private string id;
         private ModLog log;
         private CardPool pool;
+        private CardPool sv2aPool;
+        private static readonly string[] MixedPackSkins = { "pack_02", "pack_03", "pack_04" };
         private bool tempTestMode;
         private int MerchantPrice => Acceptance.Price(tempTestMode,market.PackPrice);
         private Market market = new Market();
@@ -45,29 +49,66 @@ namespace DeepSpaceTCG
             if (mod.Manifest.ID == id && EnsureReady()) RefreshCovers(mod);
         }
 
+        private void LoadLanguage(Locale locale)
+        {
+            LocalizationManager.Load(locale == null ? "en" : locale.Identifier.Code,
+                path=>ModHelper.ReadModFileText(id,path), s=>log.Log(s), s=>log.Warning(s));
+            foreach (var dlc in expansions.Values)
+                LocalizationManager.MergeExpansion(dlc, s => log.Warning(s));
+            if (pool == null || !PlayerStore.HasInstance || EmporiumEntry.Instance == null) return;
+            // A locale change must not reroll market prices or alter canonical names.
+            foreach (var item in MarketItems(EmporiumEntry.Instance))
+                if (item?.identifier != null && catalog.TryGetValue(item.identifier, out var card) && card != null)
+                    item.name = card.DisplayName;
+                else if (item?.identifier != null && expansions.TryGetValue(item.identifier, out var dlc))
+                    item.name = dlc.Title;
+            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId)) ShowAlbum();
+        }
+
+        internal static CardPool LoadBasePool(Func<string,string> read, bool test, Action<string> warn, out string slots)
+        {
+            string cards = read("Data/cards.csv");
+            string path = Acceptance.Slots(test);
+            try
+            {
+                slots = read(path);
+                return new CardPool(cards, slots);
+            }
+            catch (FormatException ex) when (ex.Message.StartsWith("slots.csv", StringComparison.Ordinal))
+            {
+                warn($"TCG {path}: {ex.Message}. Using Data/slots.release.csv");
+                slots = read("Data/slots.release.csv");
+                return new CardPool(cards, slots);
+            }
+        }
+
         private bool EnsureReady()
         {
             if (!enabled) return false;
             if (pool != null) return true;
+            string slots;
             try
             {
                 // Release defaults to Data/slots.csv and the regular market price.
                 tempTestMode = Acceptance.Enabled(ModHelper.ReadModFileText(id,"Data/dev_test.csv"));
                 market = new Market(ModHelper.ReadModFileText(id, "Data/market.csv"));
-                try { dialogues = DialogueBook.Load(ModHelper.ReadModFileText(id, "Data/dialogues_zh.json")); }
-                catch (Exception) { dialogues = new DialogueBook(); }
+                LoadLanguage(ModHelper.GetCurrentLocale());
                 art.Bind(id);
-                var configured = new CardPool(ModHelper.ReadModFileText(id, "Data/cards.csv"),
-                                    ModHelper.ReadModFileText(id, Acceptance.Slots(tempTestMode)));
-                pool=configured;
+                pool = LoadBasePool(path => ModHelper.ReadModFileText(id, path), tempTestMode,
+                    s => log.Warning(s), out slots);
             }
             catch (Exception ex)
             {
-                log.Error("TCG cards unavailable: " + ex.Message);
+                log.Error("TCG cards unavailable: " + ex);
                 return false;
             }
+            LocalizationSettings.SelectedLocaleChanged += LoadLanguage;
+            PtcgFoil.Load(id);
+            LoadPremiumConfigs();
             int localized=pool.ReadNames(ModHelper.ReadModFileText(id,"card_download_map_zh.csv"));
             log.Log($"TCG 中文卡名 {localized}/{pool.Count}");
+            sv2aPool = pool.CreateSubset(c => c.Series != null && c.Series.Contains("151"));
+            if (sv2aPool != null) log.Log($"TCG 内置系列包 SV2a(151): {sv2aPool.Count} cards");
             // Broken custom presets must never prevent physical items and saved IDs from registering.
             try { pool.SetDecks(DeckList.Parse(ModHelper.ReadModFileText(id,"Data/decks.json"))); }
             catch(Exception ex)
@@ -77,10 +118,16 @@ namespace DeepSpaceTCG
             }
             catalog.Clear();
             catalog.Add(Market.Pack, null);
+            catalog.Add(Market.Pack151, null);
+            catalog.Add(Market.PremiumPack, null);
+            try { LoadExpansions(slots); }
+            catch (Exception ex) { log.Warning("TCG expansion discovery interrupted: " + ex); }
             foreach (Card card in pool.Cards) catalog.Add(Market.Prefix + card.Id, card);
             if (TypeHelper.MAJOR_TYPES_LIST != null && !TypeHelper.MAJOR_TYPES_LIST.Contains(Category))
                 TypeHelper.MAJOR_TYPES_LIST.Add(Category);
             Active = this;
+            RegisterArena();
+            RegisterLuckyCardLoot();
             ModHook.OnGameLoadedInit += ResetSession;
             ModHook.OnGameLoadedLate += StartMarket;
             ModHook.OnGoingSleepEarly += FinishDay;
@@ -111,7 +158,7 @@ namespace DeepSpaceTCG
                 ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_SPAWN, "TCG " + Visit.Title(selected),
                     () => ForceVisit(selected));
             }
-            log.Log($"TCG ready: {pool.Count} cards + 1 booster + 1 album | temp_test_mode={tempTestMode} | merchant={MerchantPrice} | decks={pool.Decks.Length}");
+            log.Log($"TCG ready: {pool.Count} cards + {2+expansions.Count} boosters + 1 album | temp_test_mode={tempTestMode} | merchant={MerchantPrice} | decks={pool.Decks.Length}");
             return true;
         }
 
@@ -125,9 +172,20 @@ namespace DeepSpaceTCG
             ClearPresentation();
             ResetTournamentUI();
             try { NetworkUpgrade.RemoveModUpgrades(id); } catch (Exception) { }
+            ModHelper.RemoveAfterhourEvents(id);
+            ModHelper.RemoveAfterhourLocations(id);
             favorRegistered = false;
+            premiumFavorRegistered = false;
+            if (PlayerStore.HasInstance && PlayerStore.Instance.storeService != null)
+                PlayerStore.Instance.storeService.RemoveAll(s => s != null && s.id == PremiumMerchantServiceId);
+            LocalizationSettings.SelectedLocaleChanged -= LoadLanguage;
+            LocalizationManager.Reset();
+            PtcgFoil.Release();
             art.Clear();
             pool = null;
+            sv2aPool = null;
+            expansions.Clear();
+            art.Expansions.Clear();
             catalog.Clear();
             if (TypeHelper.MAJOR_TYPES_LIST != null)
                 TypeHelper.MAJOR_TYPES_LIST.Remove(Category);
@@ -146,10 +204,15 @@ namespace DeepSpaceTCG
         {
             // Directory creation may precede completion of asynchronous asset loading.
             if (!EnsureReady()) return;
+            directory.Add(BoxId,CreateBox);
             directory.Add(PrizeId,()=>ConfigurePrize(ItemDirectory.CreateEmptyItem(PrizeId)
                 .SetSpriteAndShapeFromMod(id,"tcg_notice")));
             directory.Add(BinderId, () => ConfigureBinder(ItemDirectory.CreateEmptyItem(BinderId)
                 .SetSpriteAndShapeFromMod(id, "album")));
+            directory.Add(Market.FoilToken, () => ConfigureFoilToken(ItemDirectory.CreateEmptyItem(Market.FoilToken)
+                .SetSpriteAndShapeFromMod(id, "foil_token")));
+            directory.Add(Market.LuckyCard, () => ConfigureLuckyCard(ItemDirectory.CreateEmptyItem(Market.LuckyCard)
+                .SetSpriteAndShapeFromMod(id, "lucky_card")));
             foreach (var pair in catalog) directory.Add(pair.Key, () => Make(pair.Key, pair.Value));
         }
 
@@ -157,7 +220,9 @@ namespace DeepSpaceTCG
         {
             var item = ItemDirectory.CreateEmptyItem(key);
             if (card == null)
-                item.SetSpriteAndShapeFromMod(id, "booster");
+                item.SetSpriteAndShapeFromMod(id, expansions.TryGetValue(key,out var dlc) ? dlc.Skin
+                    : key == Market.PremiumPack ? "premium_pack"
+                    : key == Market.Pack151 ? "pack_01" : "pack_02");
             else
                 item.SetSpriteAndShapeFromMod(id, EnsureCardItemSprite(card));
             return Configure(item, card);
@@ -173,8 +238,11 @@ namespace DeepSpaceTCG
         internal string GetPackSkin(GameItem pack)
         {
             if (pack == null) return "pack_01";
+            if (expansions.TryGetValue(pack.identifier,out var dlc)) return dlc.Skin;
+            if (pack.identifier == Market.PremiumPack) return "premium_pack";
+            if (pack.identifier == Market.Pack151) return "pack_01";
             string s = pack.ReadTagString(PackSkinTag);
-            return string.IsNullOrEmpty(s) ? "pack_01" : s;
+            return string.IsNullOrEmpty(s) ? "pack_02" : s;
         }
 
         internal GameItem Configure(GameItem item, Card card)
@@ -193,7 +261,7 @@ namespace DeepSpaceTCG
             }
             else
             {
-                CommonTooltipHelper.AddUniqueTypeTooltip(item, card.Rarity);
+                CommonTooltipHelper.AddUniqueTypeTooltip(item, L.Grade(card.Rarity));
                 item.mayActivateSlotItemFunc = (c, inv, slot) => enabled && playing == null;
                 item.canActivateSlotItemFunc = item.mayActivateSlotItemFunc;
                 item.onActivateSlotItemFunc = (c, inv, slot) => ShowCardZoom(card);
@@ -204,12 +272,20 @@ namespace DeepSpaceTCG
                 if (card != null)
                 {
                     restored.SetSprite(id, EnsureCardItemSprite(card));
-                    CommonTooltipHelper.AddUniqueTypeTooltip(restored, card.Rarity);
+                    CommonTooltipHelper.AddUniqueTypeTooltip(restored, L.Grade(card.Rarity));
                 }
                 else
                 {
-                    string skin = restored.ReadTagString(PackSkinTag);
-                    restored.SetSprite(id, string.IsNullOrEmpty(skin) ? "pack_01" : skin);
+                    if (expansions.TryGetValue(restored.identifier,out var dlc)) restored.SetSprite(id,dlc.Skin);
+                    else if (restored.identifier == Market.PremiumPack)
+                        restored.SetSprite(id, "premium_pack");
+                    else if (restored.identifier == Market.Pack151)
+                        restored.SetSprite(id, "pack_01");
+                    else
+                    {
+                        string skin = restored.ReadTagString(PackSkinTag);
+                        restored.SetSprite(id, string.IsNullOrEmpty(skin) ? "pack_02" : skin);
+                    }
                 }
                 restored.SetGameItemType(Category);
                 if(card!=null && CardPool.Rank(card)>=5) restored.SetGameItemType(TypeHelper.LUXURY_ITEM);
@@ -221,7 +297,13 @@ namespace DeepSpaceTCG
 
         private void Refresh(GameItem item, Card card)
         {
-            item.name = card == null ? "TCG 卡包（未拆封）" : card.Name;
+            bool isPremiumPack = card == null && item.identifier == Market.PremiumPack;
+            bool isPack151 = card == null && item.identifier == Market.Pack151;
+            string pack151Title = LocalizationManager.Language?.StartsWith("zh", StringComparison.Ordinal) == true
+                ? "宝可梦卡牌151 补充包" : "Pokemon Card 151 Booster";
+            item.name = expansions.TryGetValue(item.identifier,out var dlc) ? dlc.Title
+                : isPack151 ? pack151Title
+                : card == null ? L.Ui(isPremiumPack ? "Entry.premiumPack" : "Entry.pack") : card.DisplayName;
             int day = StoreStation.GetDayCounter();
             if (league != null && day >= 1)
             {
@@ -232,34 +314,92 @@ namespace DeepSpaceTCG
             }
             var status = card == null ? Status.Normal : league.StatusOf(card,pool);
             int premium = market.Premium(status);
-            int price = market.Price(card, premium);
+            int price = isPremiumPack
+                ? (premiumPackConfig?.referencePrice > 0 ? premiumPackConfig.referencePrice : 25000)
+                : market.Price(card, premium);
             item.ModifyTag(DayTag, state => state.Enable().SetInt(day), false);
             item.ModifyTag(PremiumTag, state => state.Enable().SetInt(premium), false);
             item.ModifyTag(PriceTag, state => state.Enable().SetInt(price), false);
             if (card != null && CardPool.Rank(card) >= 2) item.EnableTag(RarePlusTag);
             else if (item.IsTag(RarePlusTag)) item.DisableTag(RarePlusTag);
-            item.SetValue(price);
+            if (card == null) item.SetValue(price);
+            else AnchorCard(item, card);
             if (card == null)
             {
-                item.shortDescription = $"固定市价 {price} · 上层区卡牌收集党除外\n内含 5 张随机中文卡牌，右键使用即可拆包。";
+                item.shortDescription = L.Ui(isPremiumPack ? "Entry.premiumPackHelp" : "Entry.packHelp");
                 item.flavorText = "";
+                if (isPremiumPack)
+                    CommonTooltipHelper.AddUniqueTypeTooltip(item, L.Ui("Entry.premiumPackTag"));
             }
             else
             {
                 string trend = CardTooltip.TrendTag(status);
-                CommonTooltipHelper.AddUniqueTypeTooltip(item, trend != null ? $"{card.Rarity} · {trend}" : card.Rarity);
+                CommonTooltipHelper.AddUniqueTypeTooltip(item, trend != null ? $"{L.Grade(card.Rarity)} · {trend}" : L.Grade(card.Rarity));
                 item.shortDescription = "";
                 item.flavorText = card.Description ?? "";
+            }
+        }
+
+        // Vanilla GetBaseValue reads unitValue. SaveManager persists both fields.
+        private static void AnchorCard(GameItem item, Card card)
+        {
+            if (item.unitValue != card.BasePrice) item.SetValue(card.BasePrice);
+            if (item.unitBaseValue != card.BasePrice) item.unitBaseValue = card.BasePrice;
+        }
+
+        private static Card PhysicalCard(GameItem item)
+        {
+            if (Active == null || item?.identifier == null ||
+                !Active.catalog.TryGetValue(item.identifier, out var card) || card == null) return null;
+            AnchorCard(item, card);
+            return card;
+        }
+
+        [HarmonyPatch(typeof(GameItem), nameof(GameItem.GetBaseValue))]
+        internal static class CardBaseValue
+        {
+            internal static bool Prefix(GameItem __instance, ref long __result)
+            {
+                var card = PhysicalCard(__instance);
+                if (card == null) return true;
+                __result = card.BasePrice;
+                return false;
+            }
+        }
+
+        // Shared by GetCurrentValue, GetRefreshedValue and GetNegociatedValue.
+        // Supply the rounded league price once, before vanilla events and buyer modifiers.
+        [HarmonyPatch(typeof(GameItem), "ComposeItemValue")]
+        internal static class CardEstimate
+        {
+            internal static void Prefix(GameItem __instance, ref long __0)
+            {
+                var card = PhysicalCard(__instance);
+                if (card == null) return;
+                var status = Active.league.StatusOf(card, Active.pool);
+                __0 = Active.market.Price(card, Active.market.Premium(status));
             }
         }
 
         private void AppendCardTooltip(RichTextBuilder builder, GameItem item)
         {
             if (builder == null || item?.identifier == null) return;
-            if(item==wallCase && league?.current!=null)
+            if (item.identifier == Market.LuckyCard)
             {
-                var line=DeckStatus(tournamentDeck,pool,league,IsWeekendShopClosed());
-                builder.AddLine(line.text,true,line.color);
+                int opened = ModHelper.GetModDataInt(id, LuckyCountKey, 0);
+                builder.AddLine(L.F("BatchOpen.opened", opened), true, RenderHandler.ColorPalette.VeryLightGray);
+                return;
+            }
+            if(item.identifier==BoxId)
+            {
+                if(item.IsTag(NpcPreviewTag))
+                {
+                    string title=string.IsNullOrEmpty(item.name)?L.Ui("TournamentEntry.box"):item.name;
+                    builder.AddLine($"{title} · {Contents(item).Length}/20",true,RenderHandler.ColorPalette.LightCyan);
+                    return;
+                }
+                foreach(var line in DeckLines(Contents(item)))
+                    builder.AddLine(line.text,true,line.bad?RenderHandler.ColorPalette.LightRed:RenderHandler.ColorPalette.VeryLightGray);
                 return;
             }
             if (catalog.TryGetValue(item.identifier, out Card card) && card != null)
@@ -281,12 +421,9 @@ namespace DeepSpaceTCG
             log.Log($"TCG audit: {count} items");
         }
 
-        private void RefreshMarket()
+        private static List<GameItem> MarketItems(EmporiumEntry emp)
         {
-            var emp = EmporiumEntry.Instance;
-            if (emp == null) return;
             var all = new List<GameItem>(emp.GetAllItems());
-            if(deckGrid!=null) all.AddRange(deckGrid.childItems);
             if (emp.backInvinvElementCounter != null)
                 GraphUtils.CollectAllChildrenType(emp.backInvinvElementCounter, all);
             if (emp.bazarLeftinvElement != null)
@@ -294,6 +431,14 @@ namespace DeepSpaceTCG
             if (emp.swapBufferElement != null)
                 GraphUtils.CollectAllChildrenType(emp.swapBufferElement, all);
 
+            return all;
+        }
+
+        private void RefreshMarket()
+        {
+            var emp = EmporiumEntry.Instance;
+            if (emp == null) return;
+            var all = MarketItems(emp);
             var visited = new HashSet<GameItem>();
             int cardCount = 0;
             int trendCount = 0;
@@ -322,7 +467,7 @@ namespace DeepSpaceTCG
         private static bool Prefix(string __0, ref string __result)
         {
             if (__0 != Entry.Category) return true;
-            __result = "卡牌";
+            __result = L.Ui("Entry.category");
             return false;
         }
     }

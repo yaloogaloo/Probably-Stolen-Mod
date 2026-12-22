@@ -2,8 +2,8 @@
   "decks": [
     {
       "deck_id": "phantom_curse",
-      "name": "多龍巴魯托ex · 耿鬼咒擊",
-      "archetype": "分散傷害",
+      "name": "deck.phantom_curse.name",
+      "archetype": "deck.phantom_curse.archetype",
       "tier_weight": 1.24,
       "core_cards": [
         "dstcg_396",
@@ -27,13 +27,13 @@
         "dstcg_483",
         "dstcg_121"
       ],
-      "key_cards_summary": "多龍巴魯托ex ×2、月月熊 赫月ex ×2、夜間擔架 ×2",
+      "key_cards_summary": "deck.phantom_curse.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18917"
     },
     {
       "deck_id": "bolt_pon",
-      "name": "猛雷鼓ex · 碧草增幅",
-      "archetype": "棄能爆發",
+      "name": "deck.bolt_pon.name",
+      "archetype": "deck.bolt_pon.archetype",
       "tier_weight": 1.23,
       "core_cards": [
         "dstcg_397",
@@ -57,13 +57,13 @@
         "dstcg_523",
         "dstcg_253"
       ],
-      "key_cards_summary": "猛雷鼓ex ×2、厄鬼椪 碧草面具ex ×2、古劍豹 ×2",
+      "key_cards_summary": "deck.bolt_pon.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18918"
     },
     {
       "deck_id": "charizard_pidgeot",
-      "name": "噴火龍ex · 大比鳥檢索",
-      "archetype": "逆轉進化",
+      "name": "deck.charizard_pidgeot.name",
+      "archetype": "deck.charizard_pidgeot.archetype",
       "tier_weight": 1.21,
       "core_cards": [
         "dstcg_435",
@@ -87,13 +87,13 @@
         "dstcg_002",
         "dstcg_008"
       ],
-      "key_cards_summary": "噴火龍ex ×2、大比鳥ex ×2、皮寶寶 ×1",
+      "key_cards_summary": "deck.charizard_pidgeot.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18919"
     },
     {
       "deck_id": "gholdengo_kiss",
-      "name": "賽富豪ex · 波克基斯",
-      "archetype": "手牌爆發",
+      "name": "deck.gholdengo_kiss.name",
+      "archetype": "deck.gholdengo_kiss.archetype",
       "tier_weight": 1.22,
       "core_cards": [
         "dstcg_395",
@@ -117,13 +117,13 @@
         "dstcg_483",
         "dstcg_460"
       ],
-      "key_cards_summary": "賽富豪ex ×2、波克基斯 ×2、夜間擔架 ×2",
+      "key_cards_summary": "deck.gholdengo_kiss.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18922"
     },
     {
       "deck_id": "gholdengo_joltik",
-      "name": "賽富豪ex · 雷電引擎",
-      "archetype": "鋼電混攻",
+      "name": "deck.gholdengo_joltik.name",
+      "archetype": "deck.gholdengo_joltik.archetype",
       "tier_weight": 1.12,
       "core_cards": [
         "dstcg_395",
@@ -147,13 +147,13 @@
         "dstcg_482",
         "dstcg_109"
       ],
-      "key_cards_summary": "賽富豪ex ×2、鐵臂膀ex ×2、皮卡丘ex ×2",
+      "key_cards_summary": "deck.gholdengo_joltik.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18931"
     },
     {
       "deck_id": "phantom_lock",
-      "name": "多龍巴魯托ex · 礎石封鎖",
-      "archetype": "干擾控場",
+      "name": "deck.phantom_lock.name",
+      "archetype": "deck.phantom_lock.archetype",
       "tier_weight": 1.14,
       "core_cards": [
         "dstcg_396",
@@ -177,13 +177,13 @@
         "dstcg_400",
         "dstcg_417"
       ],
-      "key_cards_summary": "多龍巴魯托ex ×2、厄鬼椪 礎石面具ex ×2、月月熊 赫月ex ×2",
+      "key_cards_summary": "deck.phantom_lock.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18932"
     },
     {
       "deck_id": "tera_box",
-      "name": "太晶工具箱 · 水井葉伊布",
-      "archetype": "多屬性應變",
+      "name": "deck.tera_box.name",
+      "archetype": "deck.tera_box.archetype",
       "tier_weight": 1.09,
       "core_cards": [
         "dstcg_384",
@@ -207,13 +207,13 @@
         "dstcg_375",
         "dstcg_153"
       ],
-      "key_cards_summary": "厄鬼椪 水井面具ex ×2、葉伊布ex ×2、太樂巴戈斯ex ×2",
+      "key_cards_summary": "deck.tera_box.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18945"
     },
     {
       "deck_id": "phantom_flame",
-      "name": "多龍巴魯托ex · 黑炎雙核",
-      "archetype": "雙線進化",
+      "name": "deck.phantom_flame.name",
+      "archetype": "deck.phantom_flame.archetype",
       "tier_weight": 1.14,
       "core_cards": [
         "dstcg_396",
@@ -237,13 +237,13 @@
         "dstcg_020",
         "dstcg_052"
       ],
-      "key_cards_summary": "多龍巴魯托ex ×2、噴火龍ex ×2、火恐龍 ×2",
+      "key_cards_summary": "deck.phantom_flame.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18954"
     },
     {
       "deck_id": "joltik_box",
-      "name": "未來雷電 · 鐵臂膀",
-      "archetype": "加速搶獎",
+      "name": "deck.joltik_box.name",
+      "archetype": "deck.joltik_box.archetype",
       "tier_weight": 1.08,
       "core_cards": [
         "dstcg_386",
@@ -267,13 +267,13 @@
         "dstcg_372",
         "dstcg_042"
       ],
-      "key_cards_summary": "鐵臂膀ex ×2、皮卡丘ex ×2、鐵斑葉ex ×2、夢幻ex ×2",
+      "key_cards_summary": "deck.joltik_box.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18963"
     },
     {
       "deck_id": "flareon_owl",
-      "name": "火伊布ex · 伊布工具箱",
-      "archetype": "太晶加速",
+      "name": "deck.flareon_owl.name",
+      "archetype": "deck.flareon_owl.archetype",
       "tier_weight": 1.1,
       "core_cards": [
         "dstcg_378",
@@ -297,13 +297,13 @@
         "dstcg_398",
         "dstcg_384"
       ],
-      "key_cards_summary": "火伊布ex ×2、葉伊布ex ×2、伊布ex ×2、厄鬼椪 水井面具ex ×2",
+      "key_cards_summary": "deck.flareon_owl.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18969"
     },
     {
       "deck_id": "milotic_wall",
-      "name": "美納斯ex · 礎石壁壘",
-      "archetype": "特性防守",
+      "name": "deck.milotic_wall.name",
+      "archetype": "deck.milotic_wall.archetype",
       "tier_weight": 0.95,
       "core_cards": [
         "dstcg_486",
@@ -327,13 +327,13 @@
         "dstcg_392",
         "dstcg_243"
       ],
-      "key_cards_summary": "美納斯ex ×2、醜醜魚 ×2、厄鬼椪 礎石面具ex ×2",
+      "key_cards_summary": "deck.milotic_wall.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18990"
     },
     {
       "deck_id": "charizard_curse",
-      "name": "噴火龍ex · 耿鬼奇襲",
-      "archetype": "獎賞調度",
+      "name": "deck.charizard_curse.name",
+      "archetype": "deck.charizard_curse.archetype",
       "tier_weight": 1.02,
       "core_cards": [
         "dstcg_468",
@@ -357,13 +357,13 @@
         "dstcg_002",
         "dstcg_483"
       ],
-      "key_cards_summary": "噴火龍ex ×2、火恐龍 ×2、小火龍 ×2",
+      "key_cards_summary": "deck.charizard_curse.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/19002"
     },
     {
       "deck_id": "terapagos_owl",
-      "name": "太樂巴戈斯ex · 肯泰羅",
-      "archetype": "擴展備戰",
+      "name": "deck.terapagos_owl.name",
+      "archetype": "deck.terapagos_owl.archetype",
       "tier_weight": 1.12,
       "core_cards": [
         "dstcg_401",
@@ -387,13 +387,13 @@
         "dstcg_402",
         "dstcg_058"
       ],
-      "key_cards_summary": "太樂巴戈斯ex ×2、大比鳥ex ×2、赤松 ×2",
+      "key_cards_summary": "deck.terapagos_owl.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/17937"
     },
     {
       "deck_id": "gold_phantom",
-      "name": "賽富豪ex · 多龍終結",
-      "archetype": "雙核換攻",
+      "name": "deck.gold_phantom.name",
+      "archetype": "deck.gold_phantom.archetype",
       "tier_weight": 1.08,
       "core_cards": [
         "dstcg_395",
@@ -417,13 +417,13 @@
         "dstcg_483",
         "dstcg_460"
       ],
-      "key_cards_summary": "賽富豪ex ×2、多龍巴魯托ex ×2",
+      "key_cards_summary": "deck.gold_phantom.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/17938"
     },
     {
       "deck_id": "moon_poison",
-      "name": "轟鳴月ex · 桃歹郎毒攻",
-      "archetype": "強制氣絕",
+      "name": "deck.moon_poison.name",
+      "archetype": "deck.moon_poison.archetype",
       "tier_weight": 1.04,
       "core_cards": [
         "dstcg_393",
@@ -447,13 +447,13 @@
         "dstcg_479",
         "dstcg_403"
       ],
-      "key_cards_summary": "轟鳴月ex ×2、桃歹郎ex ×2",
+      "key_cards_summary": "deck.moon_poison.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/17969"
     },
     {
       "deck_id": "charizard_owl",
-      "name": "噴火龍ex · 水井奇襲",
-      "archetype": "太晶換攻",
+      "name": "deck.charizard_owl.name",
+      "archetype": "deck.charizard_owl.archetype",
       "tier_weight": 1.01,
       "core_cards": [
         "dstcg_444",
@@ -477,13 +477,13 @@
         "dstcg_331",
         "dstcg_332"
       ],
-      "key_cards_summary": "噴火龍ex ×2、厄鬼椪 水井面具ex ×2、太樂巴戈斯ex ×1",
+      "key_cards_summary": "deck.charizard_owl.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/17970"
     },
     {
       "deck_id": "phantom_pidgeot",
-      "name": "多龍巴魯托ex · 大比鳥",
-      "archetype": "穩定檢索",
+      "name": "deck.phantom_pidgeot.name",
+      "archetype": "deck.phantom_pidgeot.archetype",
       "tier_weight": 1.0,
       "core_cards": [
         "dstcg_396",
@@ -507,13 +507,13 @@
         "dstcg_461",
         "dstcg_462"
       ],
-      "key_cards_summary": "多龍巴魯托ex ×2、大比鳥ex ×2、月月熊 赫月ex ×1",
+      "key_cards_summary": "deck.phantom_pidgeot.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18000"
     },
     {
       "deck_id": "gold_scizor",
-      "name": "賽富豪ex · 巨鉗螳螂",
-      "archetype": "單獎交換",
+      "name": "deck.gold_scizor.name",
+      "archetype": "deck.gold_scizor.archetype",
       "tier_weight": 0.96,
       "core_cards": [
         "dstcg_395",
@@ -537,13 +537,13 @@
         "dstcg_237",
         "dstcg_109"
       ],
-      "key_cards_summary": "賽富豪ex ×2、巨鉗螳螂 ×2、飛天螳螂 ×2",
+      "key_cards_summary": "deck.gold_scizor.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/18023"
     },
     {
       "deck_id": "snorlax_stall",
-      "name": "卡比獸 · 莉佳封鎖",
-      "archetype": "消耗控制",
+      "name": "deck.snorlax_stall.name",
+      "archetype": "deck.snorlax_stall.archetype",
       "tier_weight": 1.04,
       "core_cards": [
         "dstcg_249",
@@ -567,13 +567,13 @@
         "dstcg_392",
         "dstcg_044"
       ],
-      "key_cards_summary": "卡比獸 ×2、枇琶 ×2、厄鬼椪 礎石面具ex ×2、莉佳的招待 ×2",
+      "key_cards_summary": "deck.snorlax_stall.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/12258"
     },
     {
       "deck_id": "pidgeot_control",
-      "name": "大比鳥ex · 面具控制",
-      "archetype": "循環控制",
+      "name": "deck.pidgeot_control.name",
+      "archetype": "deck.pidgeot_control.archetype",
       "tier_weight": 1.13,
       "core_cards": [
         "dstcg_437",
@@ -597,13 +597,13 @@
         "dstcg_384",
         "dstcg_008"
       ],
-      "key_cards_summary": "大比鳥ex ×2、厄鬼椪 礎石面具ex ×2、厄鬼椪 水井面具ex ×2、月月熊 赫月ex ×1",
+      "key_cards_summary": "deck.pidgeot_control.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/12246"
     },
     {
       "deck_id": "miraidon_hands",
-      "name": "閃電鳥ex · 鐵臂膀快攻",
-      "archetype": "雷電速攻",
+      "name": "deck.miraidon_hands.name",
+      "archetype": "deck.miraidon_hands.archetype",
       "tier_weight": 1.18,
       "core_cards": [
         "dstcg_386",
@@ -627,13 +627,13 @@
         "dstcg_039",
         "dstcg_357"
       ],
-      "key_cards_summary": "鐵臂膀ex ×2、月月熊 赫月ex ×2、夢幻ex ×2",
+      "key_cards_summary": "deck.miraidon_hands.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/12241"
     },
     {
       "deck_id": "ceruledge",
-      "name": "蒼炎刃鬼ex · 棄能劍",
-      "archetype": "棄牌區爆發",
+      "name": "deck.ceruledge.name",
+      "archetype": "deck.ceruledge.archetype",
       "tier_weight": 1.02,
       "core_cards": [
         "dstcg_379",
@@ -657,13 +657,13 @@
         "dstcg_503",
         "dstcg_149"
       ],
-      "key_cards_summary": "蒼炎刃鬼ex ×2、夜間擔架 ×2",
+      "key_cards_summary": "deck.ceruledge.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/16357"
     },
     {
       "deck_id": "gouging_fire",
-      "name": "破空焰ex · 古代強襲",
-      "archetype": "高打點輪轉",
+      "name": "deck.gouging_fire.name",
+      "archetype": "deck.gouging_fire.archetype",
       "tier_weight": 0.97,
       "core_cards": [
         "dstcg_427",
@@ -687,13 +687,13 @@
         "dstcg_374",
         "dstcg_397"
       ],
-      "key_cards_summary": "破空焰ex ×2、夜間擔架 ×2",
+      "key_cards_summary": "deck.gouging_fire.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/16392"
     },
     {
       "deck_id": "hydreigon",
-      "name": "三首惡龍ex · 大比鳥",
-      "archetype": "牌庫破壞",
+      "name": "deck.hydreigon.name",
+      "archetype": "deck.hydreigon.archetype",
       "tier_weight": 1.03,
       "core_cards": [
         "dstcg_488",
@@ -717,13 +717,13 @@
         "dstcg_400",
         "dstcg_058"
       ],
-      "key_cards_summary": "三首惡龍ex ×2、大比鳥ex ×2、月月熊 赫月ex ×2",
+      "key_cards_summary": "deck.hydreigon.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/14943"
     },
     {
       "deck_id": "valiant_moon",
-      "name": "鐵武者ex · 赫月收尾",
-      "archetype": "換位狙擊",
+      "name": "deck.valiant_moon.name",
+      "archetype": "deck.valiant_moon.archetype",
       "tier_weight": 0.94,
       "core_cards": [
         "dstcg_389",
@@ -747,13 +747,13 @@
         "dstcg_392",
         "dstcg_370"
       ],
-      "key_cards_summary": "鐵武者ex ×2、月月熊 赫月ex ×2、厄鬼椪 礎石面具ex ×2",
+      "key_cards_summary": "deck.valiant_moon.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/15013"
     },
     {
       "deck_id": "future_box",
-      "name": "未來工具箱 · 鐵頭殼",
-      "archetype": "未來增傷",
+      "name": "deck.future_box.name",
+      "archetype": "deck.future_box.archetype",
       "tier_weight": 1.0,
       "core_cards": [
         "dstcg_390",
@@ -777,9 +777,8 @@
         "dstcg_389",
         "dstcg_402"
       ],
-      "key_cards_summary": "鐵頭殼ex ×2、鐵斑葉ex ×2、鐵武者ex ×2、赤松 ×2",
+      "key_cards_summary": "deck.future_box.key_cards_summary",
       "source": "https://limitlesstcg.com/decks/list/15245"
     }
-  ],
-  "format_note": "空間站快速賽改編。每副20張，同名至多2張。source為原型參考。賽事依牌組權重結算，不模擬能量及進化合法性，卡池缺少部分進化前身。"
+  ]
 }

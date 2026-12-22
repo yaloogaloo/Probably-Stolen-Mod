@@ -20,8 +20,8 @@ namespace DeepSpaceTCG
             // Match items_misc/card_wild, including restored notices from the old 2x3 layout.
             card.SetShape(new GridShapeBuilder(2,1).SetDataFill(1).Build());
             card.mayStackItemFunc=(_,__)=>false;
-            card.name="决斗大赛通知卡";
-            card.shortDescription="点击阅读本届决斗大赛结果并领取奖金。";
+            card.name=L.Ui("PrizeNotice.name");
+            card.shortDescription=L.Ui("PrizeNotice.help");
             card.mayActivateSlotItemFunc=(item,inv,slot)=>enabled && GeneralHelper.IsItemEffectivelyOwned(item);
             card.canActivateSlotItemFunc=card.mayActivateSlotItemFunc;
             card.onActivateSlotItemFunc=(item,inv,slot)=>ReadPrize(item);
@@ -59,12 +59,12 @@ namespace DeepSpaceTCG
             int week=item.ReadTagInt(PrizeWeek);
             var notice=league.notices?.Find(n=>n.week==week);
             if(notice==null || notice.Reward==0) return;
-            var ui=new CardUI(art,ResultWindowId,"决斗大赛通知",510,166,null,true);
+            var ui=new CardUI(art,ResultWindowId,L.Ui("PrizeNotice.title"),510,166,null,true);
             var paper=CardUI.Box(ui.Body,0,0,510,166,CardUI.RGB(0xc5b997));
             var ink=CardUI.RGB(0x332d25);
-            var body=ui.Text(paper.transform,$"恭喜你在决斗大赛获得第{notice.rank}名，获得{notice.Reward}信用点奖励",
+            var body=ui.Text(paper.transform,L.F("PrizeNotice.body",notice.rank,notice.Reward),
                 22,22,466,72,19,ink,TextAlignmentOptions.Center,true);
-            var sign=ui.Text(paper.transform,"--卡牌委员会",220,109,264,34,16,ink,TextAlignmentOptions.MidlineRight);
+            var sign=ui.Text(paper.transform,L.Ui("PrizeNotice.signature"),220,109,264,34,16,ink,TextAlignmentOptions.MidlineRight);
             var font=FontLoader.Instance?.simplifiedChineseFont;
             if(font!=null) body.font=sign.font=font;
             ui.Window.Show();
@@ -73,7 +73,7 @@ namespace DeepSpaceTCG
                 SaveLeague();
                 log.Log($"TCG prize week={week} rank={notice.rank} credit={notice.Reward}");
             }
-            if(!notice.claimed) body.text="余额已达上限，请腾出额度后再次阅读领奖。";
+            if(!notice.claimed) body.text=L.Ui("PrizeNotice.full");
         }
 
         // Also support a plain click. The native release handler resets currentItem.

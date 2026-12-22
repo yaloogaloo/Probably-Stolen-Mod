@@ -1,0 +1,17 @@
+{
+  "section": "Noticias TCG",
+  "signature": "— Comité de Cartas",
+  "folio": "Página 3 | 3",
+  "open": "▶ Noticias TCG",
+  "back": "◀ Volver",
+  "champion.title": "Campeón de la semana pasada",
+  "champion.body": "¡Felicidades a {champion_name[0]} por ganar el torneo!",
+  "champion.body.empty": "¡El primer campeón se anuncia el domingo!",
+  "ban.title": "Prohibidas",
+  "ban.body": "El comité prohibió {banned[0]} y {banned[1]}.",
+  "ban.body.single": "El comité prohibió {banned[0]}.",
+  "ban.body.empty": "La primera lista de prohibidas sale el lunes.",
+  "market.title": "Precios de cartas",
+  "market.body": "Sube {champion[0]} de {champion_name}. Bajan {underdog[0]} y {underdog[1]}.",
+  "market.body.empty": "Los precios se actualizan el lunes."
+}

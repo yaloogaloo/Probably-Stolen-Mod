@@ -44,6 +44,26 @@ Material:
         m_Texture: {fileID: 2800000, guid: 3faf10679ea8b334d9d6cbad3dce419a, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _FoilV2Diag:
+        m_Texture: {fileID: 2800000, guid: a1b2c3d4e5f60718293a4b5c6d7e8f01, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilV2Ortho:
+        m_Texture: {fileID: 2800000, guid: b2c3d4e5f60718293a4b5c6d7e8f01a2, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilV3Diag:
+        m_Texture: {fileID: 2800000, guid: c4d5e6f708192a3b4c5d6e7f8091a2b3, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilV3Ortho:
+        m_Texture: {fileID: 2800000, guid: d5e6f708192a3b4c5d6e7f8091a2b3c4, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoilV4Glitter:
+        m_Texture: {fileID: 2800000, guid: 4a16ca5bfcc44be386bdefd9bc45d3ef, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _MainTex:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -54,17 +74,39 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _AnisoSharpness: 4
+    - _BandWidth: 0.07
+    - _BorderBoost: 0
+    - _CardAspect: 0.6930693
     - _ColorMask: 15
+    - _CrBorderBoost: 1
+    - _DebugView: 0
     - _FinishType: 0
+    - _FoilEnabled: 1
+    - _FoilStrength: 1
+    - _FoilTiling: 1.3
+    - _NameTintStrength: 1
+    - _RainbowStrength: 1.2
     - _Rank: 6
+    - _RestMix: 0.42
+    - _SparkleStrength: 1.68
+    - _SpecStrength: 1.07
     - _StampEnabled: 0
     - _Stencil: 0
     - _StencilComp: 8
     - _StencilOp: 0
     - _StencilReadMask: 255
     - _StencilWriteMask: 255
+    - _TextBoxMask: 0.35
+    - _TiltSensitivity: 1
     - _TimeParam: 0
     - _UseUIAlphaClip: 0
+    - _V4Art: 1
+    - _V4Coupling: 1
+    - _V4Diffuse: 1
+    - _V4Direction: 1
+    - _V4Frame: 0.46
+    - _V4Saturation: 1.02
     m_Colors:
     - _ArtRect: {r: 0.11, g: 0.289, b: 0.89, a: 0.826}
     - _Color: {r: 1, g: 1, b: 1, a: 1}

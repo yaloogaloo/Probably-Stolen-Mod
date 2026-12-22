@@ -8,11 +8,444 @@ AppDomain.CurrentDomain.AssemblyResolve += (_,e) =>
     var path = Path.Combine(managed, new AssemblyName(e.Name).Name + ".dll");
     return File.Exists(path) ? Assembly.LoadFrom(path) : null;
 };
+if(args.Contains("--startup"))
+{
+    string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
+    var warnings=new List<string>();
+    string bad="slot,C,U,R,RR,AR,SR,SAR,UR\n1,0,0,0,0,1000000,0,0,0\n2,0,0,0,0,0,1000000,0,0\n3,0,0,0,0,0,0,1000000,0\n4,0,0,0,0,0,0,0,1000000\n5,0,0,0,0,250000,250000,250000,250000";
+    var recovered=Entry.LoadBasePool(p=>p=="Data/slots.csv"?bad:Read(p),false,warnings.Add,out var fallback);
+    if(recovered.Count!=531 || warnings.Count!=1 || !warnings[0].Contains("slot 1: invalid AR weight") ||
+       fallback!=Read("Data/slots.release.csv")) throw new Exception("slot fallback");
+    Console.WriteLine(warnings[0]);
+    warnings.Clear();
+    LocalizationManager.Load("zh-CN",Read,Console.WriteLine,warnings.Add);
+    var cards=Entry.LoadBasePool(Read,false,warnings.Add,out var odds);
+    if(cards.Count!=531 || odds!=fallback || cards.ReadNames(Read("card_download_map_zh.csv"))!=531 ||
+       warnings.Count!=0) throw new Exception("base startup "+string.Join(",",warnings));
+    var packs=new List<Expansion>();
+    var random=new Random(68);
+    if(args.Length>1)
+    {
+        var index=Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(args[1],"packs.json")));
+        foreach(string sub in index["packs"])
+        {
+            var root=Path.Combine(args[1],sub);
+
+            string Text(string path)
+            {
+                try { return File.ReadAllText(Path.Combine(root,path)); }
+                catch(FileNotFoundException) { return null; }
+            }
+            string meta=Text("pack_meta.json");
+            var dlc=Expansion.Parse((string)Newtonsoft.Json.Linq.JObject.Parse(meta)["id"],meta,Text,null,odds,cards,warnings.Add);
+            cards.Merge(dlc.Pool);
+            packs.Add(dlc);
+            if(dlc.Pool.Draw(random).Length!=5) throw new Exception(sub);
+        }
+        if(cards.Count!=1109 || packs.Count!=5) throw new Exception("expansion count");
+    }
+    foreach(var lang in new[]{"en","es","zh-CN"})
+    {
+        LocalizationManager.Load(lang,Read,Console.WriteLine,warnings.Add);
+        foreach(var dlc in packs) LocalizationManager.MergeExpansion(dlc,warnings.Add);
+        foreach(var c in cards.Cards)
+            if(string.IsNullOrWhiteSpace(LocalizationManager.Get("cards",c.Id,null))) throw new Exception(lang+" "+c.Id);
+    }
+    if(warnings.Count!=0) throw new Exception(string.Join(",",warnings));
+    var name=cards.Find("dstcg_001").DisplayName;
+    LocalizationManager.MergeExpansion(null,warnings.Add);
+    LocalizationManager.MergeExpansion(new Expansion{Id="bad",Read=p=>p.EndsWith("/ui.json")?
+        throw new FormatException("broken reader"):p.Contains("/en/")?"{\"dstcg_001\":\"bad\",\"bad.one\":\"OK\"}":"{"},warnings.Add);
+    if(warnings.Count==0 || name!=cards.Find("dstcg_001").DisplayName ||
+       LocalizationManager.Get("cards","bad.one")!="OK" || cards.Draw(random).Any(c=>c.Expansion!=null))
+        throw new Exception("locale isolation");
+    Console.WriteLine($"PASS {cards.Count} cards, {packs.Count} packs, three locales, isolated invalid JSON and reader exceptions");
+    return;
+}
+if(args.Contains("--favors"))
+{
+    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+    var store=(PlayerStore)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PlayerStore));
+    typeof(PlayerStore).GetField("instance",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,store);
+    var entry=new Entry();
+    typeof(Entry).GetField("id",flags).SetValue(entry,"deep_space_tcg");
+    const string retired="deep_space_tcg.order_box";
+    var register=typeof(Entry).GetMethod("RegisterWildeFavor",flags);
+    foreach(int state in new[]{0,1,2})
+    {
+        var dict=store.networkUpgrade=new Dictionary<string,NetworkUpgrade>();
+        var unrelated=dict["vanilla"]=new NetworkUpgrade("vanilla"){state=2};
+        if(state!=0)
+        {
+            dict[retired]=new NetworkUpgrade(retired){state=state,isRepeatable=true};
+            foreach(string key in new[]{Entry.TournamentFavorId,Entry.PremiumMerchantFavorId})
+                dict[key]=new NetworkUpgrade(key){state=2};
+        }
+        for(int i=0;i<2;i++)
+        {
+            register.Invoke(entry,null);
+            entry.RegisterPremiumMerchantFavor();
+            if(dict.Count!=3 || dict.ContainsKey(retired) || dict["vanilla"]!=unrelated) throw new Exception("favor migration");
+            foreach(string key in new[]{Entry.TournamentFavorId,Entry.PremiumMerchantFavorId})
+                if(dict[key].state!=(state==0?1:2) || dict[key].isRepeatable ||
+                    dict[key].prerequisite?.Contains(retired)==true) throw new Exception(key);
+        }
+    }
+    Console.WriteLine("PASS: new and legacy favor dictionaries, purchased and available, repeat load, unrelated entry");
+    return;
+}
+if(args.Contains("--album-lock"))
+{
+    const string regular="dstcg_312", mirror="dstcg_313";
+    var book=new Album();
+    book.AddStored(regular,3);
+    book.AddStored(mirror,1);
+    book.ToggleLock(regular);
+    if(!book.CanQuickMove(regular) || !book.TakeOneStored(regular)) throw new Exception("3 to 2");
+    var loaded=new Album();
+    loaded.RestoreStored(book.SaveStored());
+    loaded.RestoreLocked(book.SaveLocked());
+    for(int n=2;n>=1;n--)
+    {
+        if(loaded.CanQuickMove(regular) || !loaded.CanQuickMove(mirror) || loaded.StoredCount(regular)!=n)
+            throw new Exception("lock at "+n);
+        loaded.ToggleLock(regular);
+        if(!loaded.CanQuickMove(regular)) throw new Exception("unlock");
+        loaded.ToggleLock(regular);
+        if(!loaded.TakeOneStored(regular)) throw new Exception("manual removal");
+    }
+    if(loaded.CanQuickMove(regular)) throw new Exception("empty");
+    Console.WriteLine("PASS album lock 3/2/1/0, unlock, manual removal, independent IDs, save/load");
+    return;
+}
+if(args.Contains("--card-price"))
+{
+    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+    string Read(string key)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",key));
+    var cards=new CardPool(Read("Data/cards.csv"),Read("Data/slots.csv"));
+    cards.ReadNames(Read("card_download_map_zh.csv"));
+    var entry=Entry.Active=new Entry();
+    typeof(Entry).GetField("pool",flags).SetValue(entry,cards);
+    var catalog=(Dictionary<string,Card>)typeof(Entry).GetField("catalog",flags).GetValue(entry);
+    var league=(League)typeof(Entry).GetField("league",flags).GetValue(entry);
+    var market=new Market(Read("Data/market.csv"));
+    var compose=typeof(GameItem).GetMethod("ComposeItemValue",flags|BindingFlags.Public);
+    var directory=new ModItemDirectory();
+    typeof(Directory<GameItem>).GetMethod("Awake",flags).Invoke(directory,null);
+    int serial=100;
+    foreach(var card in cards.Cards)
+    {
+        string key=Market.Prefix+card.Id;
+        catalog.Add(key,card);
+        directory.Add(key,()=>entry.Configure(new Model(key){uniqueId=++serial},card));
+        foreach(var status in new[]{Status.Hot,Status.Cold,Status.Banned,Status.Normal})
+        {
+            string[] Ids(Status s)=>s==status?new[]{card.Id}:Array.Empty<string>();
+            league.result=new Week{players=new DeepSpaceTCG.Player[1],order=new[]{0},hot=Ids(Status.Hot),cold=Ids(Status.Cold),banned=Ids(Status.Banned)};
+            var item=DirectoryMaster.Item(key,true);
+            long expected=market.Price(card,market.Premium(status));
+            if(item.GetBaseValue()!=card.BasePrice || item.unitBaseValue!=card.BasePrice ||
+               item.GetTagReadonly("deep_space_tcg.price").GetInt()!=expected) throw new Exception(key+" creation");
+            if(card.Id=="dstcg_318" && status==Status.Hot)
+            {
+                if(expected!=540 || card.BasePrice!=180) throw new Exception("Mewtwo");
+                item.SetValue(540); item.unitBaseValue=540;
+                var nodes=SaveManager.EncodeNodes(item);
+                nodes[0].name=nodes[0].shortDescription="";
+                item=SaveManager.DecodeNodes(nodes);
+                if(item.unitValue!=540) throw new Exception("legacy fixture");
+            }
+            long estimate=item.unitValue;
+            Entry.CardEstimate.Prefix(item,ref estimate);
+            Entry.CardEstimate.Prefix(item,ref estimate);
+            long quote=(long)compose.Invoke(item,new object[]{estimate,0L,0L,0L,1d,0});
+            if(quote!=expected || item.unitValue!=card.BasePrice || item.unitBaseValue!=card.BasePrice ||
+               item.GetBaseValue()!=card.BasePrice) throw new Exception(key+" quote "+quote);
+            item.SetValue(expected);
+            long anchor=0;
+            if(Entry.CardBaseValue.Prefix(item,ref anchor) || anchor!=card.BasePrice || item.unitValue!=anchor)
+                throw new Exception(key+" base");
+        }
+    }
+    catalog.Add(Market.Pack,null);
+    foreach(var key in new[]{Market.Pack,"other"})
+    {
+        var item=new Model(key);
+        long price=143;
+        Entry.CardEstimate.Prefix(item,ref price);
+        if(!Entry.CardBaseValue.Prefix(item,ref price) || price!=143) throw new Exception(key);
+    }
+    Console.WriteLine($"PASS {cards.Count} cards x 4 statuses, legacy Mewtwo 540/180, pack and non-card");
+    return;
+}
+if(args.Contains("--card-locale"))
+{
+    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+    string Read(string key)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",key));
+    void Load(string lang)=>LocalizationManager.Load(lang,Read,Console.WriteLine,msg=>throw new Exception(msg));
+    Load("en-US");
+    string odds=Read("Data/slots.csv");
+    var cards=new CardPool(Read("Data/cards.csv"),odds);
+    if(cards.Count!=531 || cards.ReadNames(Read("card_download_map_zh.csv"))!=531) throw new Exception("base map");
+    if(args.Length>1)
+    {
+        string ExpansionText(string path)=>File.ReadAllText(Path.Combine(args[1],path));
+        var exp=Expansion.Parse("deep_space_tcg_exp_sv10",ExpansionText("pack_meta.json"),ExpansionText,null,odds,cards,msg=>throw new Exception(msg));
+        if(exp.Pool.Count!=132) throw new Exception("SV10 count");
+        cards.Merge(exp.Pool);
+    }
+    var entry=new Entry();
+    typeof(Entry).GetField("pool",flags).SetValue(entry,cards);
+    var rule=new CommissionRule{mode="single_card",titleKey="Commission.cardTitle",descKey="Commission.cardDesc",progressKey="Commission.cardProgress"};
+    var album=new Album();
+    var market=new Market();
+    var league=new League();
+    foreach(var c in cards.Cards) album.AddStored(c.Id);
+    bool Found(Card card,string query)=>album.View(cards,market,league,new Album.Filter{Search=query}).Any(row=>row.Card==card);
+    foreach(var lang in new[]{"en","es-MX","zh-CN"})
+    {
+        Load(lang);
+        var language=LocalizationManager.Language;
+        var names=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read($"Data/i18n/{language}/cards.json"));
+        foreach(var card in cards.Cards)
+        {
+            string name=names[card.Id];
+            if(string.IsNullOrWhiteSpace(name) || name!=card.DisplayName ||
+                (language!="zh-CN" && name.Any(c=>c>='一' && c<='龥')) ||
+                !Found(card,name.ToLowerInvariant()) || !Found(card,card.Id.ToUpperInvariant()) ||
+                !CardTooltip.BuildRichText(card,Status.Normal,42).Contains(name) ||
+                entry.Configure(new Model(Market.Prefix+card.Id),card).name!=name)
+                throw new Exception("card name/search "+card.Id+" "+name);
+            foreach(string method in new[]{"FormatCommissionTitle","FormatCommissionDesc","FormatCommissionProgress"})
+            {
+                object[] parameters=method.EndsWith("Progress")?new object[]{rule,card.Id,1}:new object[]{rule,card.Id};
+                if(!((string)typeof(Entry).GetMethod(method,flags).Invoke(entry,parameters)).Contains(name))
+                    throw new Exception(method+" "+card.Id);
+            }
+            if(language=="zh-CN" && card.Name!=name) throw new Exception("canonical name drift "+card.Id);
+            if(language!="zh-CN" && ((card.Rarity=="C" && !card.Name.StartsWith("陈旧的")) ||
+                card.Rarity=="RR" || card.Rarity=="AR" || card.Name.EndsWith("ex")))
+            {
+                string family=Visit.Family(card.Name);
+                string query=L.Npc("favorite."+family);
+                if(!new DialogueBook().FormatBuyer(300,Role.Fan,family).Contains(query) || !Found(card,query))
+                    throw new Exception("unsearchable request "+family+" "+query);
+            }
+        }
+        if(language=="es" && !Found(cards.Find("dstcg_255"),"agarrador mecanico")) throw new Exception("accent search");
+        if(language=="en" && !Found(cards.Find("dstcg_001"),"Bulbasaur")) throw new Exception("EN");
+        Console.WriteLine($"PASS {language} {cards.Count} item names, tooltips, searches, requests, commissions");
+    }
+    return;
+}
+if(args.Contains("--lucky"))
+{
+    foreach(var lang in new[]{"zh-CN","en","es"})
+    {
+        LocalizationManager.Load(lang,p=>File.ReadAllText("package/deep_space_tcg/"+p),Console.WriteLine,Console.WriteLine);
+        string count=L.F("BatchOpen.opened", 37);
+        if(!count.Contains("37") || (lang=="zh-CN" && count!="已拆包：37包")) throw new Exception(count);
+    }
+    const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    if(typeof(ItemMultiSelectHandler).GetField("selectedItems",flags)?.FieldType!=typeof(List<GameItemElement>) ||
+       typeof(ItemMultiSelectHandler).GetMethod("FinalizeBand",flags)==null ||
+       typeof(ItemMultiSelectHandler).GetField("key",flags)?.FieldType!=typeof(UnityEngine.KeyCode) ||
+       typeof(ItemSelectHandler).GetMethod("OnEventUpdate",flags)?.ReturnType!=typeof(bool) ||
+       typeof(ItemMultiSelectHandler).GetMethod("OnEventUpdate",flags)?.ReturnType!=typeof(bool))
+        throw new Exception("native selection contract");
+    var entry=new Entry();
+    var manager = typeof(InputActionManager);
+    if(manager.GetMethod("UpdateKeys",flags)==null ||
+       manager.GetField("tempKeysPressed",flags)?.FieldType!=typeof(ISet<UnityEngine.KeyCode>) ||
+       manager.GetField("tempKeysReleased",flags)?.FieldType!=typeof(ISet<UnityEngine.KeyCode>))
+        throw new Exception("native input dispatch contract");
+    var mixed=new HashSet<UnityEngine.KeyCode>{ UnityEngine.KeyCode.Escape, UnityEngine.KeyCode.LeftArrow };
+    for(int k=(int)UnityEngine.KeyCode.Mouse0;k<=(int)UnityEngine.KeyCode.Mouse6;k++) mixed.Add((UnityEngine.KeyCode)k);
+    var released=new HashSet<UnityEngine.KeyCode>(mixed);
+    var expected=mixed.Where(key=>key!=UnityEngine.KeyCode.Mouse0).ToArray();
+    Entry.BlockResultLeftClick(mixed,released);
+    if(!mixed.SetEquals(expected) || !released.SetEquals(expected))
+        throw new Exception("result left-click gate");
+    Console.WriteLine("PASS: only Mouse0 blocked on press/release, Mouse1..6 and keyboard preserved");
+    var tool=entry.ConfigureLuckyCard(new Model(Market.LuckyCard));
+    if(!Entry.PassLuckyInput(tool,true,false) || Entry.PassLuckyInput(tool,false,false) ||
+       Entry.PassLuckyInput(tool,true,true) || Entry.PassLuckyInput(null,true,false) ||
+       Entry.PassLuckyInput(new Model("another_tool"),true,false))
+        throw new Exception("equipped input isolation");
+    UISettings.current=(UISettings)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(UISettings));
+    UISettings.current.gridSize=16;
+    var grid=(TestGrid)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TestGrid));
+    typeof(GameGridInventory).GetField("items",flags).SetValue(grid,new List<GameItem>());
+    typeof(GameGridInventory).GetProperty("inventoryShape").SetValue(grid,new GridShapeBuilder(19,3).SetDataFill(0).SetDataOutside(1).Build());
+    var slot=grid.TryFindOneValidInventorySlot(tool,true);
+    if(slot?.itemGridShape==null || slot.numTransfer!=1 || slot.itemGridShape.minX!=0 || slot.itemGridShape.minY!=0 ||
+       slot.itemGridShape.width!=3 || slot.itemGridShape.height!=2) throw new Exception("lucky first slot");
+    T Bare<T>() => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+    var store=Bare<EmporiumEntry>();
+    if(Entry.OwnsLuckyCard(store,null)) throw new Exception("empty store");
+    ModHelper.SetItemOwnerShip(tool,true);
+    if(!Entry.OwnsLuckyCard(store,tool)) throw new Exception("equipped");
+    if(!Entry.PlaceGift(tool,null,grid)) throw new Exception("tool placement");
+    foreach(string name in new[]{"invElement","frontInvinvElement","backInvinvElement","backInvinvElementCounter","showcaseElement","stashHolderElement"})
+    {
+        var root=typeof(EmporiumEntry).GetProperty(name);
+        root.SetValue(store,grid);
+        if(!Entry.OwnsLuckyCard(store,null)) throw new Exception(name);
+        ModHelper.SetItemOwnerShip(tool,false);
+        if(Entry.OwnsLuckyCard(store,null)) throw new Exception("sold "+name);
+        ModHelper.SetItemOwnerShip(tool,true);
+        root.SetValue(store,null);
+    }
+    var box=new Model("toolbox");
+    var window=Bare<PixelWindow>();
+    typeof(PixelWindow).GetProperty("childElement").SetValue(window,grid);
+    typeof(GameItem).GetProperty("contentWindow").SetValue(box,window);
+    typeof(PixelWindow).GetProperty("parentItems").SetValue(window,new List<GameItem>{box});
+    grid.AddParent(window);
+    var outer=Bare<TestGrid>();
+    typeof(GameGridInventory).GetField("items",flags).SetValue(outer,new List<GameItem>{box});
+    typeof(EmporiumEntry).GetProperty("stashHolderElement").SetValue(store,outer);
+    ModHelper.SetItemOwnerShip(box,true);
+    if(!Entry.OwnsLuckyCard(store,null)) throw new Exception("nested stash");
+    ModHelper.SetItemOwnerShip(box,false);
+    if(Entry.OwnsLuckyCard(store,null)) throw new Exception("visitor toolbox");
+    Console.WriteLine("PASS: merchant ownership, equipped, six roots, sold, nested stash, visitor container");
+    if(Entry.IsPackItem(tool) || !Entry.IsPackItem(new Model(Market.Pack)) || !Entry.IsPackItem(new Model(Market.Pack151))
+        || !Entry.IsPackItem(new Model(Market.PremiumPack))) throw new Exception("pack filter");
+    Console.WriteLine("PASS lucky selection contract, three locales, pack filter and 3x2 first slot");
+    return;
+}
+if(args.Contains("--formal"))
+{
+    string ReadData(string path)=>File.ReadAllText("package/deep_space_tcg/"+path);
+    var zhUi=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(ReadData("Data/i18n/zh-CN/ui.json"));
+    var enUi=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(ReadData("Data/i18n/en/ui.json"));
+    if(zhUi.Count!=enUi.Count || zhUi.Keys.Except(enUi.Keys).Any() || enUi.Keys.Except(zhUi.Keys).Any())
+        throw new Exception("i18n key parity mismatch");
+    if(zhUi.ContainsKey("Duel.test") || zhUi.ContainsKey("Duel.again") || enUi.ContainsKey("Duel.test") || enUi.ContainsKey("Duel.again"))
+        throw new Exception("obsolete duel test keys remain");
+    if(enUi["Duel.coin"]!="PokéCoin" || zhUi["Duel.coin"]!="宝可币") throw new Exception("Duel.coin mismatch");
+    if(zhUi["Common.listSep"]!="、" || enUi["Common.listSep"]!=", ") throw new Exception("Common.listSep mismatch");
+    if(zhUi["Duel.matchRow"]!="{0}. {1}" || enUi["Duel.matchRow"]!="{0}. {1}") throw new Exception("Duel.matchRow mismatch");
+    if(typeof(Entry).GetProperty("TestMode",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static)!=null ||
+       typeof(Entry).GetField("TournamentTestUnlock",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static)!=null ||
+       typeof(Entry).GetMethod("OnPlayAgain",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance)!=null ||
+       typeof(League).GetMethod("StartNewTestSession",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance)!=null)
+        throw new Exception("obsolete test unlock/rematch member remains");
+
+    LocalizationManager.Load("en",ReadData,Console.WriteLine,Console.WriteLine);
+    var pool=new CardPool(ReadData("Data/cards.csv"),ReadData("Data/slots.csv"));
+    pool.ReadNames(ReadData("card_download_map_zh.csv"));
+    pool.SetDecks(DeckList.Parse(ReadData("Data/decks.json")));
+    var league=new League{seed=7};
+    league.Sync(7,false,pool);
+    var deck=pool.Decks[0].core_cards;
+
+    // Formal unlock gates: favor + Sunday + closed + not entered this week
+    if(Enumerable.Range(1,6).Any(d=>Entry.OpenDay(d,true,true,league.current)) ||
+       Entry.OpenDay(7,true,false,league.current) || Entry.OpenDay(7,false,true,league.current) ||
+       !Entry.OpenDay(7,true,true,league.current)) throw new Exception("formal gate");
+
+    // Legacy save compatibility: old testMode=true settled session must not block formal week, and legacy testPayouts still drain
+    var legacyJson=@"{""seed"":7,""session"":{""weekNumber"":1,""testMode"":true,""active"":false,""settled"":true,""currentIndex"":7,""opponents"":[]},""testPayouts"":[{""week"":1,""rank"":2,""delivered"":0,""credited"":false}]}";
+    var legacyLeague=Newtonsoft.Json.JsonConvert.DeserializeObject<League>(legacyJson);
+    legacyLeague.Sync(7,false,pool);
+    if(legacyLeague.PendingAwards().Count()!=1 || legacyLeague.PendingAwards().Single().Count!=5)
+        throw new Exception("legacy testPayouts freeze/drain");
+    var resumedFresh=legacyLeague.EnsureArenaSession(pool);
+    if(resumedFresh==null || !resumedFresh.active || resumedFresh.settled)
+        throw new Exception("leftover settled test session blocked formal week");
+
+    // Unfinished session resume + formal settlement + weekly-once
+    var s1=league.EnsureArenaSession(pool);
+    if(s1==null || !s1.active || s1.settled) throw new Exception("session start");
+    if(league.PlayNextMatch(deck,pool,"MyDeck")==null || !s1.awaitingNext || !league.AdvanceNextOpponent())
+        throw new Exception("match 1");
+    var savedMid=Newtonsoft.Json.JsonConvert.SerializeObject(league);
+    var reloaded=Newtonsoft.Json.JsonConvert.DeserializeObject<League>(savedMid);
+    if(!Entry.OpenDay(7,true,true,reloaded.current)) throw new Exception("unfinished session must remain resumable on Sunday");
+    var s2=reloaded.EnsureArenaSession(pool);
+    if(s2.currentIndex!=1 || s2.playerMatches.Count!=1) throw new Exception("session resume");
+    if(!reloaded.QuickFinishRemaining(deck,pool,"MyDeck") || !s2.settled || !reloaded.current.playerEntered)
+        throw new Exception("quick finish");
+    if(Entry.OpenDay(7,true,true,reloaded.current)) throw new Exception("weekly-once violation");
+    if(reloaded.current.players.Last().summary.Contains("、")) throw new Exception("en summary used Chinese separator");
+    var sessionAward=reloaded.GetSessionAward();
+    if(sessionAward==null || sessionAward.Complete) throw new Exception("pending award missing");
+    int cCash=0,cItems=0;
+    for(int i=0;i<3;i++) sessionAward.Deliver(cCash,v=>cCash+=v,k=>{cItems++;return true;},()=>{});
+    if(!sessionAward.Complete || cCash!=sessionAward.Cash || cItems!=sessionAward.Count) throw new Exception("duplicate claim");
+    Console.WriteLine("PASS formal gates, i18n parity, legacy compat, session resume, weekly-once, anti-duplicate claim");
+    return;
+}
+if(args.Contains("--third-place"))
+{
+    var expectedCounts=new[]{0,3,2,1,9,6,6,4,4,3};
+    var expectedCash=new[]{0,3000,2000,1000,900,600,600,400,400,300};
+    for(int r=1;r<=9;r++)
+    {
+        var a=TournamentAward.Create(7,r);
+        string expectedItem=r<=3?Market.FoilToken:Market.Pack;
+        if(a.Cash!=expectedCash[r] || a.Item!=expectedItem || a.Count!=expectedCounts[r] ||
+           a.cashAtSettlement!=expectedCash[r] || a.itemAtSettlement!=expectedItem || a.countAtSettlement!=expectedCounts[r])
+            throw new Exception("new reward rank "+r);
+    }
+    // Multi-FoilToken partial delivery, save/reload, and anti-duplicate verification (Rank 1: 3 coins + 3000c, Rank 2: 2 coins + 2000c)
+    foreach(int r in new[]{1,2})
+    {
+        var a=TournamentAward.Create(7,r);
+        int cash=0,coins=0,saves=0;
+        int targetCoins=expectedCounts[r], targetCash=expectedCash[r];
+        while(!a.Complete)
+        {
+            int cap=1;
+            a.Deliver(cash,v=>cash+=v,k=>{
+                if(k!=Market.FoilToken) throw new Exception("expected FoilToken");
+                if(cap<=0) return false;
+                cap--; coins++; return true;
+            },()=>saves++);
+            a=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(Newtonsoft.Json.JsonConvert.SerializeObject(a));
+        }
+        // Anti-duplicate re-deliver after completion
+        a.Deliver(cash,v=>cash+=v,k=>{coins++;return true;},()=>saves++);
+        if(!a.Complete || cash!=targetCash || coins!=targetCoins || saves<targetCoins+1)
+            throw new Exception("multi-coin delivery rank "+r);
+    }
+    // Historical freeze preservation across all legacy save schemas
+    var oldV0645Rank1=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":1,""delivered"":0,""credited"":false}");
+    var oldV0645Rank3=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":3,""delivered"":1,""credited"":false}");
+    var oldRank2=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":2,""delivered"":0,""credited"":false,""cashAtSettlement"":2000}");
+    var oldRank4=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":4,""delivered"":0,""credited"":false,""cashAtSettlement"":1000}");
+    var preRevRank2=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":2,""delivered"":0,""credited"":false,""cashAtSettlement"":2000,""countAtSettlement"":9}");
+    var preRevRank3=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(@"{""week"":6,""rank"":3,""delivered"":0,""credited"":false,""cashAtSettlement"":1500,""countAtSettlement"":5}");
+    if(oldV0645Rank1.Cash!=2000 || oldV0645Rank1.Item!=Market.FoilToken || oldV0645Rank1.Count!=1 ||
+       oldV0645Rank3.Cash!=2000 || oldV0645Rank3.Item!=Market.Pack || oldV0645Rank3.Count!=1 ||
+       oldRank2.Cash!=2000 || oldRank2.Item!=Market.Pack || oldRank2.Count!=5 ||
+       oldRank4.Cash!=1000 || oldRank4.Item!=Market.Pack || oldRank4.Count!=1 ||
+       preRevRank2.Cash!=2000 || preRevRank2.Item!=Market.Pack || preRevRank2.Count!=9 ||
+       preRevRank3.Cash!=1500 || preRevRank3.Item!=Market.Pack || preRevRank3.Count!=5)
+        throw new Exception("historical freeze violated");
+    var current3=TournamentAward.Create(7,3);
+    foreach(var award in new[]{current3,oldV0645Rank3})
+    {
+        var saved=Newtonsoft.Json.JsonConvert.SerializeObject(award);
+        var restored=Newtonsoft.Json.JsonConvert.DeserializeObject<TournamentAward>(saved);
+        int cash=0, items=0;
+        for(int n=0;n<2;n++)
+            restored.Deliver(cash,v=>cash+=v,k=>{items++;return k==award.Item;},()=>{});
+        if(!restored.Complete || cash!=award.Cash || cash!=(award==current3?1000:2000) ||
+           items!=(award==current3?1:0)) throw new Exception("Third place payout");
+    }
+    if(new PrizeNotice{rank=3}.Reward!=1000) throw new Exception("Historical notice");
+    Console.WriteLine("PASS rewards 1..9 (1st=3c+3000, 2nd=2c+2000, 3rd=1c+1000, 4th=9p+900, 5-6=6p+600, 7-8=4p+400, 9=3p+300) + multi-coin partial + historical freeze");
+    return;
+}
 Run();
 
 static void Run()
 {
     var root = Path.GetFullPath("package/deep_space_tcg");
+    LocalizationManager.Load("zh",p=>File.ReadAllText(Path.Combine(root,p)),Console.WriteLine,Console.WriteLine);
     if(!CardImages.HasImageHeader(File.ReadAllBytes(Path.Combine(root,"Textures","card_back.png"))))
         throw new Exception("missing packaged card back");
     foreach(string clip in new[]{"zip","flip","rise","bloom","gold_shake","chime"})
@@ -45,20 +478,85 @@ static void Run()
     pool.SetDecks(new DeckList{decks=ReserveDecks.Create()});
     pool.SetDecks(DeckList.Parse(File.ReadAllText(Path.Combine(root,"Data/decks.json"))));
     {
-        if(Entry.FavorDescription!="解锁决斗大赛报名资格，每周交一笔报名费，就可以带着自己的卡组参加比赛")
-            throw new Exception("favor description");
-        var statusLeague=new League{current=new Week()};
-        string State(string[] ids,bool closed=false)=>Entry.DeckStatus(ids,pool,statusLeague,closed).text;
-        if(State(Array.Empty<string>())!="卡牌：0/20 · 未缴费") throw new Exception("wall count");
-        statusLeague.current.feePaid=true;
-        if(!State(new[]{"dstcg_038","dstcg_050","dstcg_435"}).Contains("同名违规") ||
-           !State(pool.Decks[0].core_cards,true).Contains("已就绪") ||
-           State(pool.Decks[0].core_cards).Contains("已就绪")) throw new Exception("wall status");
+        foreach(int fixedSeed in new[]{7,42,644,2026,9001})
+        {
+            var test=new League{seed=fixedSeed};
+            test.Sync(7,false,pool);
+            var w=test.current;
+            if(Enumerable.Range(1,6).Any(day=>Entry.OpenDay(day,true,true,w)) ||
+               Entry.OpenDay(7,false,true,w) || Entry.OpenDay(7,true,false,w) || !Entry.OpenDay(7,true,true,w))
+                throw new Exception("Sunday");
+            if(!test.SettleWithPlayer(pool,pool.Decks[0].core_cards,true,out int rank)) throw new Exception("entry");
+            if(w.playerWins.Length!=8 || w.playerWins.Count(b=>b)!=w.wins[8] || w.wins.Sum()!=36 ||
+               test.SettleWithPlayer(pool,pool.Decks[0].core_cards,true,out _) || test.notices.Count!=0 ||
+               Entry.OpenDay(7,true,true,w)) throw new Exception("matches");
+            var replay=new Random(fixedSeed ^ 486187739 ^ 104729);
+            for(int i=0;i<8;i++) for(int j=i+1;j<9;j++)
+            {
+                var match=BattleSimulator.Simulate(w.players[i].deck,w.players[j].deck,pool,replay);
+                if(j==8 && w.playerWins[i]!=(match.WinnerIndex==1)) throw new Exception("match order");
+            }
+            test.Sync(7,true,pool);
+            if(test.result!=w || test.awards.Count!=1) throw new Exception("second settlement");
+            Console.WriteLine($"MATCHES {fixedSeed} "+string.Join(" ",w.playerWins.Select((v,i)=>w.players[i].name+(v?"+":"-"))));
+            Console.WriteLine($"SEED {fixedSeed} rank={rank} wins={string.Join(",",w.wins)} order={string.Join(",",w.order)} trends={string.Join(",",w.banned.Concat(w.hot).Concat(w.cold))}");
+        }
+
+        var blocked=new League{seed=7};
+        blocked.Sync(7,false,pool);
+        var legal=pool.Decks[0].core_cards;
+        blocked.result=new Week{players=blocked.current.players,order=Enumerable.Range(0,8).ToArray(),banned=new[]{legal[0]},hot=Array.Empty<string>(),cold=Array.Empty<string>()};
+        if(blocked.SettleWithPlayer(pool,legal,true,out _) || blocked.current.Settled) throw new Exception("ban");
+        blocked.result=null;
+        blocked.Sync(7,true,pool);
+        if(blocked.current.wins.Sum()!=28 || blocked.current.players.Length!=8) throw new Exception("NPC");
+        var paid=new League{seed=7};
+        paid.Sync(1,false,pool);
+        if(!paid.current.PlaceBet(1,2,50,1000) || !paid.SettleWithPlayer(pool,legal,true,out _) ||
+           paid.outstanding!=50*Week.Odds) throw new Exception("bet");
+        paid.current.feePaid=true;
+        paid.ConvertPrepayment(7);
+        if(paid.refundDue!=0) throw new Exception("finished refund");
+        Console.WriteLine("PASS: 36 match replay x5, banned deck rejected, NPC 28, single settlement, bet, historical fee");
+        if(new DeckCheck(new[]{"dstcg_038","dstcg_050","dstcg_435"},pool,new League()).Duplicates.Length!=3)
+            throw new Exception("alternate names");
+        for(int r=1;r<=9;r++)
+        {
+            var l=new League{seed=644};
+            l.Sync(7,false,pool);
+            l.current.feePaid=true;
+            l.ConvertPrepayment(7);
+            if(l.refundDue!=500 || l.current.feePaid) throw new Exception("refund");
+            l.refundDue=0;
+            l.ConvertPrepayment(7);
+            if(l.refundDue!=0) throw new Exception("repeat refund");
+            var a=TournamentAward.Create(1,r);
+            l.awards.Add(a);
+            int money=0,given=0;
+            bool Give(string key)
+            {
+                if(key!=(r<=3?"deep_space_tcg.foil_token":"deep_space_tcg.booster")) throw new Exception(key);
+                given++;
+                return true;
+            }
+            a.Deliver(int.MaxValue,_=>throw new Exception(),_=>false,()=>{});
+            a.Deliver(0,v=>money+=v,k=>given<2 && Give(k),()=>{});
+            l=Newtonsoft.Json.JsonConvert.DeserializeObject<League>(Newtonsoft.Json.JsonConvert.SerializeObject(l));
+            l.Sync(8,false,pool);
+            for(int i=0;i<3;i++) l.awards.Single().Deliver(money,v=>money+=v,Give,()=>{});
+            if(money!=new[]{0,3000,2000,1000,900,600,600,400,400,300}[r] || given!=new[]{0,3,2,1,9,6,6,4,4,3}[r]) throw new Exception("award");
+            var old=new PrizeNotice{rank=r};
+            int cash=0;
+            old.Claim(0,v=>cash+=v);
+            old.Claim(0,v=>cash+=v);
+            if(cash!=new[]{0,5000,3000,1000,500,500,500,200,100,100}[r]) throw new Exception("legacy");
+        }
+        Console.WriteLine("PASS: awards 1..9, overflow, partial, reload, rollover, retry, legacy payouts, refund");
         if(dll.GetType("DeepSpaceTCG.DeckCaseInput")!=null || dll.GetType("DeepSpaceTCG.DeckClicks")!=null)
             throw new Exception("custom click component");
-        Console.WriteLine("PASS: favor exact, native deck status, no wall input component");
+        Console.WriteLine("PASS: Sunday gate, match records, alternate names");
     }
-    var greetings=Newtonsoft.Json.JsonConvert.DeserializeObject<DialogueBook>(File.ReadAllText(Path.Combine(root,"Data/dialogues_zh.json")));
+    var greetings=new DialogueBook();
     for(int n=0;n<1000;n++)
     {
         var stack=new StoreClientManager().GetClientStack();
@@ -116,7 +614,7 @@ static void Run()
         string line=greetings.FormatBuyer(274,role,"皮卡丘");
         if(role==Role.Collector)
         {
-            if(line!="我只收集RR及以上的稀有卡，如果你这里有禁卡我也愿意高价收。" ||
+            if(line!="我只收集R及以上的稀有卡，如果你这里有禁卡我也愿意高价收。" ||
                line!=fallback.FormatBuyer(274,role,null) || greetings.duelist_greeting!=fallback.duelist_greeting ||
                greetings.duelist_greeting!="我刚偷...呃，捡了几张卡，想看看吗？") throw new Exception("greetings");
             continue;
@@ -187,6 +685,20 @@ static void Run()
     league.Sync(7, true, pool);
     // Production page uses only two photos and the current tournament data.
     typeof(Entry).GetField("pool", BindingFlags.Instance|BindingFlags.NonPublic).SetValue(entry,pool);
+    var previous=league.result;
+    bool headline=false;
+    for(int seed=1;seed<=100 && !headline;seed++)
+    {
+        var trial=new League{seed=seed};
+        trial.Sync(7,false,pool);
+        if(!trial.SettleWithPlayer(pool,pool.Decks[0].core_cards,true,out int rank) || rank!=1) continue;
+        league.result=trial.result;
+        headline=entry.BuildNewspaperPage3Blocks()[0].body.Contains(league.result.players[8].name) &&
+            league.result.banned.Length==2 && league.result.hot.Length==10 && league.result.cold.Length==10;
+        Console.WriteLine("PLAYER HEADLINE seed="+seed+" "+entry.BuildNewspaperPage3Blocks()[0].body);
+    }
+    if(!headline) throw new Exception("player headline");
+    league.result=previous;
     var news=entry.BuildNewspaperPage3Blocks();
     if(league.result.hot.Length!=10 || league.result.cold.Length!=10 ||
         league.result.hot.Any(key=>!CardTooltip.BuildRichText(pool.Find(key),league.StatusOf(pool.Find(key),pool),100).Contains("冠军卡")) ||
@@ -194,7 +706,7 @@ static void Run()
         throw new Exception("weekly tooltip counts");
     var winner=league.result.players[league.result.order[0]].name;
     if(news.Length!=3 || news[0].body!=$"恭喜{winner}选手夺得冠军。" ||
-       news[0].texPath!="Textures/news_champion.png" || news[2].texPath!="Textures/news_market.png" ||
+       news[0].texPath!="Data/NewspaperImages/news_champion.png" || news[2].texPath!="Data/NewspaperImages/news_market.png" ||
        !news[2].body.StartsWith(winner+"选手的主力卡成为热门卡，价格大涨；") ||
        news[1].texPath!=null || news[1].title!="禁卡公告" ||
        league.result.banned.Any(id=>!news[1].body.Contains(pool.Find(id).Name)))
@@ -208,7 +720,8 @@ static void Run()
     var expensive = DirectoryMaster.Item(Market.Prefix + "dstcg_050", true);
     var pack = DirectoryMaster.Item(Market.Pack, true);
     var common = DirectoryMaster.Item(Market.Prefix + "dstcg_003", true);
-    if (Entry.Decision(picky, banned) != false || banned.unitValue != pool.Find("dstcg_001").BasePrice*2)
+    if (Entry.Decision(picky, banned) != false || banned.unitValue != pool.Find("dstcg_001").BasePrice ||
+        banned.GetTagReadonly("deep_space_tcg.price").GetInt() != banned.unitValue*2)
         throw new Exception("Vanilla ban");
     foreach (var role in new[] {Role.Citizen, Role.Fighter, Role.Fan, Role.Collector})
     {
@@ -232,8 +745,8 @@ static void Run()
             {
                 var sample=DirectoryMaster.Item(Market.Prefix+card.Id,true);
                 sample.SetValue(card.BasePrice);
-                bool yes=league.StatusOf(card,pool)==Status.Banned || CardPool.Rank(card)>=3;
-                if(Entry.Decision(picky,sample)!=yes || preference(sample)!=yes) throw new Exception("RR gate "+card.Id);
+                bool yes=league.StatusOf(card,pool)==Status.Banned || CardPool.Rank(card)>=2;
+                if(Entry.Decision(picky,sample)!=yes || preference(sample)!=yes) throw new Exception("R gate "+card.Id);
             }
             picky.SetClientBudget(2000);
             var snorlax=DirectoryMaster.Item(Market.Prefix+"dstcg_344",true);
@@ -241,7 +754,7 @@ static void Run()
                 throw new Exception("interest must not depend on 2000 budget");
             picky.SetClientBudget(visit.budget);
             var priorBans=league.result.banned;
-            var lows=pool.Cards.Where(c=>CardPool.Rank(c)<3).GroupBy(c=>c.Rarity).Select(g=>g.First().Id).ToArray();
+            var lows=pool.Cards.Where(c=>CardPool.Rank(c)<2).GroupBy(c=>c.Rarity).Select(g=>g.First().Id).ToArray();
             foreach(bool ban66 in new[]{false,true}){
                 league.result.banned=ban66?lows:Array.Empty<string>();
                 foreach(var id66 in lows){
@@ -250,11 +763,11 @@ static void Run()
                 }
             }
             league.result.banned=priorBans;
-            Console.WriteLine("531 collector checks + C/U/R regular & banned OK");
+            Console.WriteLine("531 collector checks + C/U regular & banned OK");
             Console.WriteLine("PASS: collector interest for 531 real prices; AR 344 accepted at budget 2000; luxury SR+ only");
         }
         if (picky.GetBudget() != visit.budget || Entry.Decision(picky, pack) != (role!=Role.Collector) ||
-            Entry.Decision(picky, common) != (role!=Role.Collector) || Entry.Decision(picky, expensive) != (role==Role.Collector) ||
+            Entry.Decision(picky, common) != (role!=Role.Collector) || Entry.Decision(picky, expensive) != (league.StatusOf(pool.Find("dstcg_050"),pool)!=Status.Banned || role==Role.Collector) ||
             Entry.Decision(picky, banned) != (role==Role.Collector) ||
             preference(banned)!=(role==Role.Collector)) throw new Exception(role.ToString());
     }
@@ -308,17 +821,17 @@ static void Run()
         FanBonusFeature.Remove(item,bonus);
         if(retail)item.RemoveItemFeature(retailFeature);
         var lines=rows.SelectMany(r=>r.Item2).Select(f=>f.GetPublicDisplay()).ToArray();
-        if(lines.Count(l=>l==(strength?"-强度加成 (+40%)":"-情怀加成 (+75%)"))!=(match?1:0) ||
+        if(lines.Count(l=>l==(strength?"-强度加成 (+40%)":"-情怀加成 (+900%)"))!=(match?1:0) ||
            (retail && lines.First()!="-零售加价 (+15%)") || item.itemFeatures.Count!=0)
             throw new Exception("breakdown "+string.Join("|",lines));
         return (long)compose.Invoke(null,new object[]{strength?300L:100L,args[0],args[1],args[2],0,0});
     }
     if(Quote(other,false,true,true)!=420 || Quote(other,true,true,true)!=465) throw new Exception("fighter quote");
     Console.WriteLine("PASS: strength 300 -> 420, retail -> 465, no leaked modifier");
-    if(Quote(favorite,false,true)!=175 || Quote(favorite,true,true)!=190 ||
-       Quote(favorite,true,true)+Quote(other,true,false)!=305 || Quote(other,false,false)!=100)
+    if(Quote(favorite,false,true)!=1000 || Quote(favorite,true,true)!=1015 ||
+       Quote(favorite,true,true)+Quote(other,true,false)!=1130 || Quote(other,false,false)!=100)
         throw new Exception("market pricing");
-    Console.WriteLine("PASS: native interests, native section and pricing 100 -> 175 / 190, mixed 305, no feature leak");
+    Console.WriteLine("PASS: native interests, native section and pricing 100 -> 1000 / 1015, mixed 1130, no feature leak");
     Entry.Active = null;
     Console.WriteLine($"PASS: {catalog.Count} native save node round trips, prices, 4 buyer budgets and filters");
     directory.Add(Entry.PrizeId,()=>entry.ConfigurePrize(new Model(Entry.PrizeId){uniqueId=++serial}));
@@ -355,12 +868,12 @@ static void Run()
     binder.AddStored("dstcg_001",12);
     binder.AddStored("dstcg_050",2);
     Entry.BinderEstimate.Postfix(loadedBook,true,ref estimate);
-    if(estimate!=2000294 || loadedBook.GetBaseValue()!=150) throw new Exception("loaded price");
+    if(estimate!=150+12*pool.Find("dstcg_001").BasePrice+2*pool.Find("dstcg_050").BasePrice || loadedBook.GetBaseValue()!=150) throw new Exception("loaded price");
     estimate=150;
     Entry.BinderEstimate.Postfix(loadedBook,false,ref estimate);
     if(estimate!=150) throw new Exception("without children");
     Entry.Active=null;
-    Console.WriteLine("PASS: base 150, 12x12+2x1000000 = 2000144, estimated 2000294, save round trip");
+    Console.WriteLine("PASS: base 150, 12 common + 2 UR at catalog prices, save round trip");
     foreach(var b in new[]{book,loadedBook})
     {
         var shape=b.modifiedShape;
@@ -386,22 +899,7 @@ static void Run()
     }
     {
         var deck68=Grid(Entry.DeckWidth,Entry.DeckHeight);
-        // Native storage discovery must still return the grid through the two presentation rows.
         T Bare69<T>() => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
-        var window69=Bare69<PixelWindow>();
-        var stack69=Bare69<MachineryStack>();
-        typeof(MachineryStack).GetField("children",BindingFlags.Instance|BindingFlags.NonPublic)
-            .SetValue(stack69,new List<PixelElement>{Bare69<MachineryText>(),deck68,Bare69<MachineryText>()});
-        typeof(PixelWindow).GetProperty("childElement").SetValue(window69,stack69);
-        if(window69.child!=deck68) throw new Exception("native storage unreachable through deck rows");
-        int Style69(string name)=>(int)typeof(PixelWindow).Assembly.GetType("MachineryStyle")
-            .GetField(name,BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public).GetRawConstantValue();
-        int header69=Style69("HEADER_H"), pad69=Style69("PANEL_PAD")+Style69("INTAKE_PAD");
-        int status69=Style69("TOP_PADDING")+pad69, gap69=Style69("STACK_GAP");
-        int top69=status69+Entry.StatusHeight+gap69;
-        if(header69!=20 || status69!=29 || top69!=47 || status69<=header69 || gap69<=0)
-            throw new Exception("native deck vertical separation");
-        Console.WriteLine($"PASS: native deck storage, header={header69}, status y={status69} h={Entry.StatusHeight}, grid y={top69}");
         deck68.mayInventoryAddItemFunc=entry.AcceptDeckCard;
         int updates68=0;
         deck68.onSlotAddItemLateFunc+=(item,src,slot)=>{
@@ -413,37 +911,27 @@ static void Run()
         ModHelper.SetItemOwnerShip(foreign68,false);
         if(deck68.MayHaveValidInventorySlot(pack) || deck68.MayHaveValidInventorySlot(book) ||
             deck68.MayHaveValidInventorySlot(foreign68)) throw new Exception("deck filter");
-        var wall610=Grid(Entry.DeckWidth,Entry.DeckHeight);
-        wall610.mayInventoryAddItemFunc=entry.AcceptDeckCard;
+
+        PixelWindow ContainerWindow(GameGridInventory grid)
+        {
+            var win=Bare69<PixelWindow>();
+            typeof(PixelWindow).GetProperty("parentItems").SetValue(win,new List<GameItem>());
+            typeof(PixelWindow).GetProperty("childElement").SetValue(win,grid);
+            grid.AddParent(win);
+            return win;
+        }
+        typeof(GraphHandler).GetProperty("windowGraphNodeRoots").SetValue(null,new List<GraphNodeWindow>());
+        directory.Add(Entry.BoxId,()=>{
+            var grid=Grid(10,12);
+            return entry.ConfigureBox(new Model(Entry.BoxId){uniqueId=++serial},ContainerWindow(grid),grid);
+        });
+        var furniture=DirectoryMaster.Item(Entry.BoxId,true);
+        var wall610=(GameGridInventory)furniture.contentWindow.child;
         var held610=Spawn68("dstcg_038");
         var binder610=new Album();
         binder610.AddStored("dstcg_038",2);
-        // No Unity canvas in the harness. Attach the real content graph and use
-        // the same container lookup that ItemMouseDragHandler.EndDrag calls.
-        var wallWindow=Bare69<PixelWindow>();
-        typeof(PixelWindow).GetProperty("parentItems").SetValue(wallWindow,new List<GameItem>());
-        typeof(PixelWindow).GetProperty("childElement").SetValue(wallWindow,wall610);
-        typeof(GraphHandler).GetProperty("windowGraphNodeRoots").SetValue(null,new List<GraphNodeWindow>{wallWindow});
-        wall610.AddParent(wallWindow);
-        var furniture=new Model("deep_space_tcg.deck_case"){uniqueId=++serial};
-        furniture.SetShape(new GridShapeBuilder(3,2).SetDataFill(1).Build());
-        Entry.ConfigureWallCase(furniture,wallWindow);
-        if(furniture.contentWindow!=wallWindow || !wallWindow.parentItems.Contains(furniture) ||
-           !furniture.IsTag("CONTAINER_TAG") || !GeneralHelper.IsItemOwned(furniture) ||
-           furniture.soundContainerOpen!="open_dossier" || furniture.soundContainerClose!="close_dossier" ||
-           furniture.mayInventoryRemoveItemFunc(furniture,null) || furniture.unitValue!=0)
-            throw new Exception("native deck furniture");
-        var fixture=Bare69<GameSlotInventory>();
-        // UncheckedAccept invokes Unity rendering. Test native admission first,
-        // then link the same parent/child graph without creating a scene.
-        var admission=fixture.TryFindOneValidInventorySlot(furniture);
-        if(admission?.numTransfer!=1 || admission.inventory!=fixture || GeneralHelper.IsDisplayOnly(furniture))
-            throw new Exception("wall fixture admission");
-        typeof(GameSlotInventory).GetField("currentItem",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance)
-            .SetValue(fixture,furniture);
-        furniture.AddParent(fixture);
-        if(furniture.MayRemove())throw new Exception("movable wall case");
-        Console.WriteLine("PASS: native deck wall slot admission, immovable and not display-only");
+        if(!ContainerHelper.IsNestableDevice(furniture) || furniture.IsGameItemType(Entry.Category) ||
+           !Entry.PlaceOwned(furniture,Grid(3,2)) || !furniture.MayRemove()) throw new Exception("portable");
         var slot610=furniture.TryFindOneValidInventorySlot(held610);
         if(!BinderTransfer.Commit(binder610,pool.Find("dstcg_038"),slot610) ||
             binder610.StoredCount("dstcg_038")!=1 || held610.parentInventory!=wall610)
@@ -457,7 +945,7 @@ static void Run()
             furniture.TryFindOneValidInventorySlot(pack)?.numTransfer>0 ||
             furniture.TryFindOneValidInventorySlot(foreign68)?.numTransfer>0)
             throw new Exception("native case transfer");
-        Console.WriteLine("PASS: wall auto placement from binder x2 -> x1, native container physical transfer + rejects");
+        Console.WriteLine("PASS: box auto placement from binder x2 -> x1, native container physical transfer + rejects");
         var legacy68=pool.Decks[0].core_cards;
         for(int i68=0;i68<Entry.DeckLimit;i68++)
         {
@@ -468,6 +956,32 @@ static void Run()
         }
         if(updates68!=20 || !deck68.childItems.Select(i=>i.identifier).SequenceEqual(legacy68.Select(k=>Market.Prefix+k)) ||
             BinderTransfer.QuickSlot(deck68,Spawn68("dstcg_002"))!=null) throw new Exception("deck capacity or cards");
+        foreach(int count in new[]{0,7,20})
+        {
+            var ids=Entry.ParseLegacy(Newtonsoft.Json.JsonConvert.SerializeObject(legacy68.Take(count)),pool);
+            var box=DirectoryMaster.Item(Entry.BoxId,true);
+            var g=(GameGridInventory)box.contentWindow.child;
+            for(int i=0;i<count;i++)
+                if(Entry.RestoreSlot(g,Spawn68(ids[i]),i).TryAcceptOnce(1)!=1) throw new Exception("fill");
+            if(Entry.PlaceOwned(box,Grid(1,1),Grid(1,1)) || !Entry.PlaceOwned(box,Grid(1,1),Grid(3,2))) throw new Exception("delivery");
+            for(int j=0;j<2;j++)
+            {
+                var nodes=SaveManager.EncodeNodes(box);
+                foreach(var node in nodes) node.name=node.shortDescription="";
+                box=SaveManager.DecodeNodes(nodes);
+                g=(GameGridInventory)box.contentWindow.child;
+                if(nodes.Count!=count+1 || !g.childItems.Select(c=>c.identifier).Order().SequenceEqual(ids.Select(k=>Market.Prefix+k).Order()))
+                    throw new Exception("restore "+nodes.Count);
+            }
+            if(wall610.childItems.Count!=2) throw new Exception("shared");
+            Console.WriteLine($"PASS: box {count} saved twice, IDs conserved, both full + fallback");
+        }
+        foreach(string raw in new[]{"{","null","[null]","[123]","['unknown']"})
+        {
+            try { Entry.ParseLegacy(raw,pool); }
+            catch(Exception) { continue; }
+            throw new Exception("bad JSON");
+        }
         var out68=Grid(2,3);
         var moved68=deck68.childItems[6];
         int removed68=0;
@@ -662,7 +1176,7 @@ static void CheckBinder(CardPool pool)
     }
     var gate=new PackAudio();
     Assert(gate.Pull(.06f,0) && !gate.Pull(-.2f,.05f) && !gate.Pull(0,.11f) && gate.Pull(-.01f,.12f),"audio gate");
-    Assert(Enumerable.Range(0,8).Select(PackAudio.Cue).Distinct().Count()==4,"audio groups");
+    Assert(Enumerable.Range(0,8).Select(PackAudio.Cue).Distinct().Count()==7,"audio groups");
     Console.WriteLine("PASS: 531 mapped, 18 sleeves, 72 filter/sort combinations, 504 shape transforms, audio gate");
 }
 

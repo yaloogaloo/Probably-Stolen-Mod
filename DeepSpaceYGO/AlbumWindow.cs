@@ -35,9 +35,12 @@ namespace DeepSpaceYGO
         {
             if (EmporiumEntry.Instance == null) yield break;
             foreach (var item in EmporiumEntry.Instance.GetAllItems().Distinct())
-                if (item?.identifier != null && catalog.TryGetValue(item.identifier, out var card) && card != null &&
+            {
+                var card = ResolveCard(item);
+                if (card != null &&
                     item.parentInventory != EmporiumEntry.Instance.trashInvElement && GeneralHelper.IsItemEffectivelyOwned(item))
                     for (int i = 0; i < item.unitCount; i++) yield return card;
+            }
         }
 
         private long BinderTotal=>album.Total(pool,market,league);
@@ -64,7 +67,7 @@ namespace DeepSpaceYGO
             {
                 if (card == null) continue;
                 if (!album.Known.Contains(card.Id)) fresh.Add(card.Id);
-                album.AddStored(card.Id, 1);
+                album.AddStored(card, 1);
             }
             SaveAlbumState();
             if(activeAlbumUI?.Body!=null && CustomUIManager.Instance?.IsOpen(AlbumId)==true) ShowAlbum();
@@ -82,7 +85,7 @@ namespace DeepSpaceYGO
         {
             if(!BinderTransfer.Commit(album,card,slot)) return;
             SaveAlbumState();
-            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（剩余 ×{album.StoredCount(card.Id)}）");
+            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（{card.DisplayRarity}，剩余 ×{album.StoredCount(card)}）");
             if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
                 ShowAlbum();
         }
@@ -95,8 +98,8 @@ namespace DeepSpaceYGO
                 var entry = Active;
                 if (entry != null && __0?.identifier == Market.Pack && entry.tempTestMode)
                     entry.Refresh(__0, null);
-                if (entry != null && __0?.identifier != null && entry.catalog.TryGetValue(__0.identifier, out var card)
-                    && card != null && GeneralHelper.IsItemEffectivelyOwned(__0))
+                var card = entry?.ResolveCard(__0);
+                if (entry != null && card != null && GeneralHelper.IsItemEffectivelyOwned(__0))
                 {
                     entry.Refresh(__0, card);
                     entry.Remember(new[] { card });
@@ -140,13 +143,14 @@ namespace DeepSpaceYGO
 
         private void CompleteDropCardIntoOpenAlbum(GameItem dragged)
         {
-            if (!enabled || dragged == null || !TryGetCard(dragged.identifier, out var card)) return;
+            var card = ResolveCard(dragged);
+            if (!enabled || dragged == null || card == null) return;
             if (!GeneralHelper.IsItemEffectivelyOwned(dragged)) return;
             int count = Math.Max(1, dragged.unitCount);
-            album.AddStored(card.Id, count);
+            album.AddStored(card, count);
             SaveAlbumState();
             dragged.Destroy();
-            log.Log($"已直接拖入卡册页面：{card.Name} ×{count}（册内共 ×{album.StoredCount(card.Id)}）");
+            log.Log($"已直接拖入卡册页面：{card.Name}（{card.DisplayRarity}） ×{count}（册内共 ×{album.StoredCount(card)}）");
             ShowAlbum();
         }
 
@@ -191,6 +195,8 @@ namespace DeepSpaceYGO
 
         int spreadPages;
         TextMeshProUGUI filteredLabel,pageLabel;
+        bool filterByType;
+        TMP_InputField albumSearchInput;
 
         private void ReleaseSpread()
         {
@@ -198,6 +204,7 @@ namespace DeepSpaceYGO
             pendingFaces.Clear();
             spread=null;
             totalLabel=filteredLabel=pageLabel=null;
+            albumSearchInput=null;
             updateControls.Clear();
             Array.Clear(bindPocket,0,bindPocket.Length);
         }
@@ -211,7 +218,11 @@ namespace DeepSpaceYGO
             {
                 if (album.Stored.Count == 0 && PlayerStore.HasInstance) LoadAlbum();
                 filter.Grade = 0;
+                filter.Type = 0;
+                filter.Search = "";
                 filter.Page = 0;
+                filterByType = false;
+                if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
             }
             var rows=album.View(pool,market,league,filter);
             spreadPages=Math.Max(1,(rows.Length+Album.Filter.PageSize-1)/Album.Filter.PageSize);
@@ -279,11 +290,13 @@ namespace DeepSpaceYGO
             leather.color=leather.texture!=null?White:Color.clear;
             leather.raycastTarget=false;
             void Refresh() { filter.Page=0; ShowAlbum(); }
-            void Chip(string text,float x,float w,Func<bool> selected,Action action)
+            void Chip(Transform parent,string text,float x,float w,float fontSize,Func<bool> selected,Action action)
             {
-                var b=Box(p,x,13,w,25,Color.clear);
+                var b=Box(parent,x,13,w,25,Color.clear);
                 Click(b,action);
-                var label=ui.Text(b.transform,text,0,0,w,25,14,White,TextAlignmentOptions.Center,true);
+                var label=ui.Text(b.transform,text,0,0,w,25,fontSize,White,TextAlignmentOptions.Center,true);
+                label.enableWordWrapping=false;
+                label.overflowMode=TextOverflowModes.Overflow;
                 updateControls.Add(()=>{
                     bool on=selected();
                     b.color=on?RGB(0xd7ba86):new Color(.28f,.31f,.35f,.48f);
@@ -313,11 +326,75 @@ namespace DeepSpaceYGO
             string[] sorts={"默认","稀有度","价值"};
             int k=0;
             foreach(int sort in new[]{1,2,0})
-                Chip(sorts[sort],55+64*k++,60,()=>filter.Sort==sort,()=>{filter.Sort=sort;Refresh();});
+                Chip(p,sorts[sort],55+64*k++,60,14,()=>filter.Sort==sort,()=>{filter.Sort=sort;Refresh();});
+
+            // Left-page live card-name search box (x=251..445, strictly left of spine x=460).
+            var searchFrame=Box(p,251,13,194,25,new Color(.36f,.40f,.48f,.78f));
+            var searchBg=Box(searchFrame.transform,1,1,192,23,new Color(.08f,.09f,.12f,.94f));
+            var viewport=Node(searchBg.transform,6,0,164,23);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var inputText=ui.Text(viewport,"",0,0,164,23,13,White,TextAlignmentOptions.MidlineLeft);
+            inputText.enableWordWrapping=false;
+            var placeholderText=ui.Text(viewport,"搜索卡名...",0,0,164,23,13,new Color(.65f,.68f,.74f,.65f),TextAlignmentOptions.MidlineLeft);
+            placeholderText.enableWordWrapping=false;
+            var input=searchBg.gameObject.AddComponent<TMP_InputField>();
+            input.textViewport=viewport;
+            input.textComponent=inputText;
+            input.placeholder=placeholderText;
+            input.pointSize=13;
+            input.richText=true;
+            input.caretColor=Gold;
+            input.selectionColor=new Color(.84f,.73f,.53f,.32f);
+            input.characterLimit=32;
+            input.SetTextWithoutNotify(filter.Search??"");
+            input.onValueChanged.AddListener(v=>{ filter.Search=v??""; Refresh(); });
+            albumSearchInput=input;
+            var clearBtn=Box(searchBg.transform,172,2,18,19,Color.clear);
+            var clearLabel=ui.Text(clearBtn.transform,"×",0,0,18,19,14,new Color(.75f,.78f,.84f,.85f),TextAlignmentOptions.Center,true);
+            clearLabel.raycastTarget=false;
+            Click(clearBtn,()=>{ input.text=""; });
+            updateControls.Add(()=>{ clearBtn.gameObject.SetActive(!string.IsNullOrEmpty(filter.Search)); });
+
+            // Right-page mode toggle button (x=474..502, strictly right of spine x=460).
+            var modeBtn=Box(p,474,13,28,25,new Color(.86f,.72f,.5f,.13f));
+            var modeIcon=new Image[6];
+            Image Seg(float sx,float sy,float sw,float sh,float rot=0f)
+            {
+                var im=Box(modeBtn.transform,sx,sy,sw,sh,Gold);
+                im.raycastTarget=false;
+                if(rot!=0f) im.rectTransform.localEulerAngles=new Vector3(0,0,rot);
+                return im;
+            }
+            modeIcon[0]=Seg(6,8,15,2);
+            modeIcon[1]=Seg(16,5.5f,6,2,-45f);
+            modeIcon[2]=Seg(16,10.5f,6,2,45f);
+            modeIcon[3]=Seg(7,15,15,2);
+            modeIcon[4]=Seg(6,12.5f,6,2,45f);
+            modeIcon[5]=Seg(6,17.5f,6,2,-45f);
+            var modeTt=modeBtn.gameObject.AddComponent<CustomUITooltipTrigger>();
+            modeTt.tooltipText="切换筛选：稀有度 / 卡牌类型";
+            Click(modeBtn,()=>{ filterByType=!filterByType; ShowAlbum(); });
+
+            // Rarity filter bar: 9 chips * 41px + 8 * 3px = 393px -> x=506..899 (within right page 474..902).
+            var rarityGroup=Node(p,0,0,920,44).gameObject;
             k=0;
-            // Two-character Chinese labels need wider chips than the old letter codes.
             foreach(int g in new[]{0,8,7,6,5,4,3,2,1})
-                Chip(Grades[g],392+56*k++,52,()=>filter.Grade==g,()=>{filter.Grade=g;Refresh();});
+                Chip(rarityGroup.transform,Grades[g],506+44*k++,41,12,()=>filter.Grade==g,()=>{filter.Grade=g;Refresh();});
+
+            // Card-type filter bar: 11 chips * 34px + 10 * 2px = 394px -> x=506..900 (within right page 474..902).
+            var typeGroup=Node(p,0,0,920,44).gameObject;
+            for(int t=0;t<Album.Filter.Types.Length;t++)
+            {
+                int typeIdx=t;
+                Chip(typeGroup.transform,Album.Filter.Types[typeIdx],506+36*typeIdx,34,11,()=>filter.Type==typeIdx,()=>{filter.Type=typeIdx;Refresh();});
+            }
+            updateControls.Add(()=>{
+                modeBtn.color=filterByType?new Color(.42f,.64f,.88f,.24f):new Color(.86f,.72f,.5f,.13f);
+                var ic=filterByType?RGB(0x9ed4ff):Gold;
+                foreach(var seg in modeIcon) seg.color=ic;
+                rarityGroup.SetActive(!filterByType);
+                typeGroup.SetActive(filterByType);
+            });
             Arrow(16,284,false,-1,()=>{filter.Page--;ShowAlbum();});
             Arrow(874,284,false,1,()=>{filter.Page++;ShowAlbum();});
             filteredLabel=ui.Text(p,"",22,595,166,26,14,White);
@@ -347,8 +424,11 @@ namespace DeepSpaceYGO
             aura.gameObject.SetActive(false);
             Box(rect,2,1,w-4,1,new Color(1,1,1,.17f));
             Box(rect,1,1,1,h-2,new Color(1,1,1,.09f));
-            Box(rect,w-44,h-22,42,20,new Color(.04f,.07f,.12f,.78f));
-            var count=ui.Text(rect,"",w-44,h-22,40,20,12,White,TextAlignmentOptions.MidlineRight,true);
+            var badgeRoot=Node(rect,0,0,w,h);
+            var countBg=Box(badgeRoot,w-44,h-22,42,20,new Color(.04f,.07f,.12f,.78f));
+            countBg.raycastTarget=false;
+            var count=ui.Text(badgeRoot,"",w-44,h-22,40,20,12,White,TextAlignmentOptions.MidlineRight,true);
+            count.raycastTarget=false;
             var tt=rect.gameObject.AddComponent<CustomUITooltipTrigger>();
             var drag=rect.gameObject.AddComponent<BinderCardDragHandler>();
             drag.OnExtractOne=ExtractOneFromBinder;
@@ -364,6 +444,7 @@ namespace DeepSpaceYGO
                 missing.text=face.sprite!=null?"":row.Card.Name;
                 int rank=CardPool.Rank(row.Card);
                 YgoFoilFx.AttachStatic(rect,rank,w,h);
+                badgeRoot.SetAsLastSibling();
                 count.text="×"+row.Count;
                 tt.tooltipText=row.TooltipText();
                 drag.Card=row.Card;
@@ -401,6 +482,11 @@ namespace DeepSpaceYGO
 
             // Pure borderless card art ONLY (no solid rarity rectangle frame, no title bar, no close bar)
             var cardRect = Node(p, 0, 0, targetW, targetH);
+            if (rank == 0)
+            {
+                cardRect.pivot = new Vector2(0.5f, 0.5f);
+                cardRect.anchoredPosition = new Vector2(targetW * 0.5f, -targetH * 0.5f);
+            }
             if (picture != null)
             {
                 var raw = cardRect.gameObject.AddComponent<RawImage>();
@@ -436,7 +522,7 @@ namespace DeepSpaceYGO
         public float CardWidth, CardHeight;
         public int Rank;
         public Action OnEscape;
-        private float age;
+        private float age, tiltX, tiltY, hover;
         private static readonly Color[] Lights = {
             RGB(0xdcecff), RGB(0xdcecff), RGB(0x63dfff), RGB(0xad62ff),
             RGB(0x38f2e6), RGB(0xff972b), White, RGB(0xffd324)
@@ -554,6 +640,42 @@ namespace DeepSpaceYGO
             {
                 OnEscape?.Invoke();
                 return;
+            }
+            if (Rank == 0)
+            {
+                float dt = Time.unscaledDeltaTime;
+                var rt = transform as RectTransform;
+                bool over = false;
+                if (rt != null)
+                {
+                    var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
+                    Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, Input.mousePosition, cam, out var local))
+                    {
+                        var rect = rt.rect;
+                        over = rect.Contains(local);
+                        if (over)
+                        {
+                            float nx = Mathf.Clamp((local.x - rect.center.x) / Math.Max(1f, rect.width), -0.5f, 0.5f);
+                            float ny = Mathf.Clamp((local.y - rect.center.y) / Math.Max(1f, rect.height), -0.5f, 0.5f);
+                            tiltX = Mathf.Lerp(tiltX, nx * 2f, 1f - Mathf.Exp(-10f * dt));
+                            tiltY = Mathf.Lerp(tiltY, ny * 2f, 1f - Mathf.Exp(-10f * dt));
+                        }
+                    }
+                }
+                hover = Mathf.MoveTowards(hover, over ? 1f : 0f, dt * 5.5f);
+                if (!over)
+                {
+                    tiltX = Mathf.Lerp(tiltX, 0f, 1f - Mathf.Exp(-8f * dt));
+                    tiltY = Mathf.Lerp(tiltY, 0f, 1f - Mathf.Exp(-8f * dt));
+                }
+                tiltX = Mathf.Clamp(tiltX, -1f, 1f);
+                tiltY = Mathf.Clamp(tiltY, -1f, 1f);
+                if (rt != null)
+                {
+                    float tip = 7f * hover;
+                    rt.localEulerAngles = new Vector3(-tiltY * tip, tiltX * tip, -tiltX * tip * 0.35f);
+                }
             }
             if (Rank < 2) return;
             age += Time.unscaledDeltaTime;

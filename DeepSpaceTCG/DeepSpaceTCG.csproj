@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Version>0.6.20</Version>
+    <Version>0.6.69</Version>
     <DebugType>none</DebugType>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">F:\SteamLibrary\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</GameManagedDir>
     <OutputPath>package/deep_space_tcg/</OutputPath>
@@ -10,6 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove="logs/**/*.cs" />
+    <Compile Remove="backups/**/*.cs" />
+    <Compile Remove="obj/**/*.cs" />
     <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="false" />
     <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
@@ -20,8 +23,10 @@
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(GameManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
-    <None Update="manifest.xml;Sounds/*.wav;card_download_map_zh.csv;Data/*.csv;Data/*.json;Textures/Items/*.png;Textures/cards/**/*;Textures/packs/*.png;Textures/news_*.png;Textures/booster_pack.png;Textures/card_back.png;Textures/album_cover.png;Textures/deck_case.png;Textures/binder_spread.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="foil_tuning.json;Bundles/ptcg_foil.bundle;FoilSource/LICENSE;FoilSource/NOTICE.md;manifest.xml;Sounds/*.wav;card_download_map_zh.csv;Data/*.csv;Data/*.json;Data/i18n/**/*.json;Data/NewspaperImages/*.png;Data/FoilMasks/*.png;Textures/Items/*.png;Textures/cards/**/*;Textures/packs/*.png;Textures/news_*.png;Textures/booster_pack.png;Textures/card_back.png;Textures/album_cover.png;Textures/deck_case.png;Textures/duel_arena.png;Textures/binder_spread.png" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManagedDir)/UnityEngine.JSONSerializeModule.dll" Private="false" />
+    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
+    <Reference Include="UnityEngine.AssetBundleModule" HintPath="$(GameManagedDir)/UnityEngine.AssetBundleModule.dll" Private="false" />
     <Reference Include="UnityEngine.AudioModule" HintPath="$(GameManagedDir)/UnityEngine.AudioModule.dll" Private="false" />
   </ItemGroup>
 </Project>

@@ -1,3 +1,98 @@
+# Deep Space TCG v0.6.69
+
+实体卡基础价值固定取卡表 base_price。赛事行情仅参与估价与议价，旧卡在读档或估价时自动校正。
+
+RR 斜向扫光独立于星芒。foil_tuning.json 中 _RRSweepPeak 为峰值，_RRSweepHalfWidth 为沿斜向投影的半高半宽，_RRSweepTextWeight 为技能区相对权重。
+
+基础卡与 SV10 支持英文和西班牙语卡名。卡册可按当前语言卡名、中文名或卡 ID 搜索。
+
+幸运卡片使用原生框选，速拆累计按存档保存，在幸运卡片悬停信息中显示。手动与速拆共用结算界面，多包支持翻页。卡牌商人每次最多首位上架一张。
+
+新增无 DLL 数据拓展包。当前游戏要求原生 Mod 含程序集，请按[模板说明](docs/DeepSpaceTCG_Expansion_Template/README.md)安装到 ModData。
+
+`TEMPORARY_TEST_UNLOCK = ENABLED`
+
+决斗大赛终版体验与美术整改（STAGE-TOURNAMENT-05）：修复赛场背景因未带命名空间前缀 `"deep_space_tcg:duel_arena"` 导致 `MapUIManager.ResolveBackground` 漏查 `LoadedMod.Sprites` 的根因；修复 3×2 投放槽预览因 `GameItemElement.background.image` 误读 `inner.image` 与 `GameGridInventory.rectTransform` 未同步尺寸导致空白的根因；按用户红框图重构为最终布局（左上原生 10×12 容器、左下 3×2 投放区、底部原版地面与背包、右下角向上扩展的五态合一赛事面板、彻底删除左侧重复合法性窗）；实物奖励改为原版外出地面库存（`afterhourInventory`）交付并补齐满格部分领取与离场地面提醒；新增克制的单场胜负提示条、原版音效与四层结算视觉层级；正式接入用户指定新卡组盒美术资源（48×32 点采样 RGBA32，全游戏统一来源）。临时测试开关保持启用，禁止上传 Steam Workshop。
+
+# Deep Space TCG v0.6.49
+
+`TEMPORARY_TEST_UNLOCK = ENABLED`
+
+决斗大赛卡组盒投放故障修复与原版交互布局整改（STAGE-TOURNAMENT-04）：修复 `ItemMouseDragHandler.EndDrag` 前置拦截因 `PixelWindow.rectTransform` 未同步尺寸导致失效、以及 `RescueTableSlot` 误调 `TryAddToPlayerInv` 将卡组盒送回店内后柜台的根因；对战桌改用原版 3×2 `GameGridInventory.SetMachineryStyle()`（清晰 6 格轮廓 + 投放预览）并优先按 `lastInventory == tableSlot` 精确拦截与安全引用绑定；通过 `panelObject` 宿主消除右下角空白返回窗口；重组为三业务区（桌面投放区 / 投放后展开的左侧原生 10×12 容器与合法性条 / 右侧五态合一赛事面板与高对比禁用按钮）。临时测试开关保持启用，禁止上传 Steam Workshop。
+
+# Deep Space TCG v0.6.48
+
+`TEMPORARY_TEST_UNLOCK = ENABLED`
+
+决斗大赛原生化交互重构（STAGE-TOURNAMENT-03）：删除独立深蓝大弹窗、重复场景图与自定义 5×4 预览；进入赛场直接启用原版 `WindowStyle.Machinery` 分区窗口，对战桌挂载原版 3×2 `GameSlotInventory` 拖放判定与安全引用绑定（背包原盒同步标示已投放/锁定状态），左侧直接复用卡组盒原生 10×12 `contentWindow`（赛中只读锁定、赛后自动解锁），合并单一「开始比赛」按钮，右侧展示 1/8–8/8 逐步播报与结算领奖并统一使用原版外出返回。临时测试开关保持启用，禁止上传 Steam Workshop。
+
+# Deep Space TCG v0.6.47
+
+`TEMPORARY_TEST_UNLOCK = ENABLED`
+
+仅本地测试，禁止上传 Steam Workshop。原版外出地图开放时可免恩惠进入测试赛，同次外出可点击「再赛一场」。每场免费，须携带合法的 20 张卡组盒。测试赛独立结算并发放真实奖励，不占正式周赛名额。未发完的奖励回店后重试。
+
+用户明确要求恢复时，将 `TournamentArena.cs` 的 `TournamentTestUnlock` 改为 `false`，递增版本后重新构建、扫描、部署。恢复恩惠、周日闭店、每周一次及正式联动。
+
+# Deep Space TCG v0.6.45
+
+解锁报名恩惠获赠实体卡组盒。周日闭店后携带盒子外出，免费参加决斗大赛。
+
+# Deep Space TCG v0.6.32
+
+回退 v0.6.31 的 YGO 浮雕叠加层（`ApplyYgoRelief` / `_YgoReliefStrength`），恢复接入前箔膜状态。
+
+# Deep Space TCG v0.6.31
+
+SR/SAR/UR 无损叠加 YGO 风格伪法线浮雕层（`_YgoReliefStrength`，可热关）。不改动既有彩虹/碎钻/暖金与低稀有度路径。
+
+# Deep Space TCG v0.6.30
+
+仅调整 SR、SAR、UR 浮雕明暗边和光带范围，增强高对比文字边缘保护。保留 _EtchStrength 热调参。
+
+# Deep Space TCG v0.6.29
+
+SR、SAR、UR 使用固定在卡面的蚀刻高度梯度生成伪法线，倾角控制反光亮边和背光暗槽。_EtchStrength 为 0 时关闭浮雕，保留原有偏光与闪粉。
+
+# Deep Space TCG v0.6.28
+
+放大预览由卡面直接采样鼠标位置，俯仰与偏航最大 7°，侧倾最大 2.45°，移出回正。游戏运行时编辑本地 Mod 根目录的 foil_tuning.json，有活动卡面时每秒检查一次文件内容，无需重启。错误配置保留上次有效参数，日志搜索 [DeepSpaceTCG/Foil]。
+
+每档可设置 _EtchStrength（蚀刻）、_EtchScale（平铺 0.25–12）、_GlitterStrength（闪粉）、_RainbowStrength（光谱）、_GoldTintStrength（金色）与 _HoloBlend（总混合）。除平铺外均为 0–1。蚀刻仅 SR/SAR/UR，碎钻用于 RR/SAR/UR，暖金仅 UR。缺省字段使用 Shader 默认值。设 _HoloBlend 为 0 可对照原画。
+
+# Deep Space TCG v0.6.27
+
+### 配置与语言
+
+- 游戏语言 zh、zh-Hans 对应 Data/i18n/zh-CN。其他语言优先同名目录，缺文件或空键使用 en。复制 en 目录即可新增语言。卡图不随语言变化。en 的 cards.json 与 decks.json 目前保留繁中模板。
+- Data/npcs.json 使用 Role 枚举名作为稳定 ID。Merchant 的 weekly_weight 按周一到周日排列，0 至 1 表示当日到店概率。其他访客的 daily_rate 是日概率。Citizen、Fighter、Fan、Duelist、Bankrupt 互斥，总和不超过 1。Collector 是原版上层区访客在场时对合格顾客的替换概率。原版展示柜预测和剧情队列仍独立生效。已生成的当日访客沿用存档。
+- Data/newspapers.json 的 champion、ban、market 对应固定版位。image 只填 Data/NewspaperImages 下的 PNG 文件名，空值隐藏。标题和正文接受 {champion_name}、{champion[0]}、{underdog[1]}、{banned[0]}。无索引取第一项，空值越界留空。无赛果可配 body_key 加 .empty，单张禁卡可配 .single。
+- cards.csv 的 name 填卡号键，type 使用 grass/fire/water/lightning/psychic/fighting/dark/steel/dragon/colorless。decks.json 的 name、archetype、key_cards_summary 填语言键。card_download_map_zh.csv 保留原卡名身份供同名判定和旧存档使用，翻译请编辑 i18n 的 cards.json。旧对白保存在项目 legacy/dialogues_zh.json。
+- 修改公共配置后重启游戏。切换语言后重新打开已有窗口，已生成对话可能沿用原语言。
+- 以下为历史版本记录，字段说明以本节为准。
+
+# Deep Space TCG v0.6.26
+
+卡面使用 Bundles/ptcg_foil.bundle。构建前运行 ./FoilSource/Build.ps1，纹理来源及限制见 FoilSource/NOTICE.md。
+
+拆包受限美化：撕开即藏提示、封口细白芯、R/RR/AR 对比微调、粒子大小分层与阻尼渐隐；不改引导条几何与切场时序。
+
+# Deep Space TCG v0.6.24
+
+拆包溢出光美学微调：UR 去脏提芯+金粒子，SAR 银白统合，SR 中心亮金白，R/RR/AR 可见度上调一档。
+
+# Deep Space TCG v0.6.23
+
+AR 拆包溢出光改为鲜亮翠绿 `#22C55E` / `#4ADE80` / `#ECFDF5`，去掉发闷暗蓝绿。
+
+# Deep Space TCG v0.6.22
+
+拆包溢出光配色升级：R 冰青蓝、AR 极光翡翠、SR 绯红金、SAR 珠光镭射、UR 暗金熔火；SR/SAR/UR 粒子密度 +25%/+40%/+50%。动作时长与轨迹不变。
+
+# Deep Space TCG v0.6.21
+
+宝可梦卡册 ESC 接入店内 `PaperPanelFocusStamp` 焦点栈，与交易窗等同按一次只关最顶层。
+
 # Deep Space TCG v0.6.20
 
 新增以物换物 NPC「破产的牌佬」：用一张 R 及以上卡牌，在原版三档柜台中换梦尘 / 水配给 / 生肉（小）。

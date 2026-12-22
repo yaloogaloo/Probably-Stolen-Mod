@@ -1,0 +1,10 @@
+{
+  "id": "deep_space_tcg_expansion_sv9",
+  "name_zh": "对战搭档",
+  "name_en": "Battle Partners",
+  "name_es": "Compañeros de Combate",
+  "pack_item_id": "deep_space_tcg_expansion_sv9.booster",
+  "enabled": true,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

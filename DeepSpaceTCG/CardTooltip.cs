@@ -19,9 +19,9 @@ namespace DeepSpaceTCG
 
         internal static string TrendTag(Status status) => status switch
         {
-            Status.Hot => "冠军卡",
-            Status.Cold => "冷门卡",
-            Status.Banned => "禁卡",
+            Status.Hot => L.Ui("CardTooltip.hot"),
+            Status.Cold => L.Ui("CardTooltip.cold"),
+            Status.Banned => L.Ui("CardTooltip.banned"),
             _ => null
         };
 
@@ -48,12 +48,12 @@ namespace DeepSpaceTCG
         internal static void AppendEntityLines(RichTextBuilder builder, Card card, Status status)
         {
             if (builder == null || card == null) return;
-            builder.AddLine($"[标签] {card.Rarity}", true, RenderHandler.ColorPalette.LightCyan);
+            builder.AddLine(L.F("CardTooltip.gradeTag",L.Grade(card.Rarity)), true, RenderHandler.ColorPalette.LightCyan);
             string trend = TrendTag(status);
             if (!string.IsNullOrEmpty(trend))
-                builder.AddLine($"[标签] {trend}", true, TrendPalette(status));
-            string series = string.IsNullOrEmpty(card.Series) ? "深空卡牌" : card.Series;
-            builder.AddLine($"系列：{series}", true, RenderHandler.ColorPalette.VeryLightGray);
+                builder.AddLine(L.F("CardTooltip.trendTag",trend), true, TrendPalette(status));
+            string series = string.IsNullOrEmpty(card.DisplaySeries) ? L.Ui("CardTooltip.fallback") : card.DisplaySeries;
+            builder.AddLine(L.F("CardTooltip.series",series), true, RenderHandler.ColorPalette.VeryLightGray);
         }
 
         /// <summary>
@@ -62,19 +62,19 @@ namespace DeepSpaceTCG
         internal static string BuildRichText(Card card, Status status, int price)
         {
             if (card == null) return "";
-            string series = string.IsNullOrEmpty(card.Series) ? "深空卡牌" : card.Series;
+            string series = string.IsNullOrEmpty(card.DisplaySeries) ? L.Ui("CardTooltip.fallback") : card.DisplaySeries;
             var sb = new StringBuilder(192);
-            sb.Append("<color=").Append(TitleWhiteHex).Append('>').Append(card.Name).Append("</color>\n");
-            sb.Append("<color=").Append(TypeCyanHex).Append(CardPool.Rank(card)>=5 ? ">[卡牌] [奢侈品]</color>\n" : ">[卡牌]</color>\n");
-            sb.Append("<color=").Append(ValueGreenHex).Append(">预估价值：").Append(price)
-              .Append("，基础价值：").Append(card.BasePrice).Append("</color>\n");
-            sb.Append("<color=").Append(TypeCyanHex).Append(">[标签] ").Append(card.Rarity).Append("</color>");
+            sb.Append("<color=").Append(TitleWhiteHex).Append('>').Append(card.DisplayName).Append("</color>\n");
+            sb.Append("<color=").Append(TypeCyanHex).Append(CardPool.Rank(card)>=5 ? ">"+L.Ui("CardTooltip.luxury")+ "</color>\n" : ">"+L.Ui("CardTooltip.card")+ "</color>\n");
+            sb.Append("<color=").Append(ValueGreenHex).Append(">"+L.Ui("CardTooltip.estimated")).Append(price)
+              .Append(L.Ui("CardTooltip.base")).Append(card.BasePrice).Append("</color>\n");
+            sb.Append("<color=").Append(TypeCyanHex).Append(">"+L.Ui("CardTooltip.tag")).Append(L.Grade(card.Rarity)).Append("</color>");
             string trend = TrendTag(status);
             if (!string.IsNullOrEmpty(trend))
-                sb.Append("\n<color=").Append(TrendHex(status)).Append(">[标签] ").Append(trend).Append("</color>");
-            sb.Append("\n<color=").Append(SeriesHex).Append(">系列：").Append(series).Append("</color>");
-            if (!string.IsNullOrWhiteSpace(card.Description))
-                sb.Append("\n<i><color=").Append(FlavorGrayHex).Append('>').Append(card.Description.Trim()).Append("</color></i>");
+                sb.Append("\n<color=").Append(TrendHex(status)).Append(">"+L.Ui("CardTooltip.tag")).Append(trend).Append("</color>");
+            sb.Append("\n<color=").Append(SeriesHex).Append(">"+L.Ui("CardTooltip.seriesPrefix")).Append(series).Append("</color>");
+            if (!string.IsNullOrWhiteSpace(card.DisplayDescription))
+                sb.Append("\n<i><color=").Append(FlavorGrayHex).Append('>').Append(card.DisplayDescription.Trim()).Append("</color></i>");
             return sb.ToString();
         }
     }

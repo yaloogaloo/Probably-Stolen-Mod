@@ -1,6 +1,8 @@
 # DeepSpaceYGO / 深空决斗场
 
-独立游戏王卡牌经营 Mod（基于 DeepSpaceTCG 框架分叉，`v0.1.20`）。
+独立游戏王卡牌经营 Mod（基于 DeepSpaceTCG 框架分叉，`v0.1.41`）。
+
+Foil V4 使用人工验收的 Rank 5～7 预设。Rank 6、7 沿用 MSE 20th SER 正交结构，三档共享 jialiang 闪片和独立动态光谱层。Rank 5 银碎沿用 [MSE Secret Foil](https://raw.githubusercontent.com/amarillonmc/MSE201_w_ygos10/master/data/yugioh-series10.mse-style/customfoils/secretfoil.png) 实验 B。R 为 Alpha/97，GB 保留加权方向，Alpha 为 255，方向贴图不含固定彩虹，另采样原图局部色彩。旧生成器会覆盖此纹理。仅供个人本地使用，再分发授权未确认，禁止公开发布纹理、Bundle 或整包。
 
 作者：自由的海鸥  
 简介：可以在空间站做一个游戏王卡贩子，开卡包，收藏稀有卡。

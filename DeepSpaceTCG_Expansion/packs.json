@@ -1,0 +1,11 @@
+{
+  "name_zh": "深空当铺之成为决斗大师：拓展包合集",
+  "name_en": "DeepSpaceTCG Expansion",
+  "packs": [
+    "Packs/sv10",
+    "Packs/sv9",
+    "Packs/sv9a",
+    "Packs/sv7",
+    "Packs/sv7a"
+  ]
+}

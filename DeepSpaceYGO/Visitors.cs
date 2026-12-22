@@ -263,8 +263,8 @@ namespace DeepSpaceYGO
                 {
                     foreach (var it in showcase.childItems)
                     {
-                        if (it?.identifier != null && Active.catalog.TryGetValue(it.identifier, out var c) &&
-                            c != null && CardPool.Rank(c) >= 2)
+                        var c = Active.ResolveCard(it);
+                        if (c != null && CardPool.Rank(c) >= 2)
                         {
                             hasHighRarity = true;
                             break;
@@ -349,24 +349,26 @@ namespace DeepSpaceYGO
         {
             if (item?.identifier == null || !client.IsClientBuying()) return null;
             var mod = Active;
-            if(mod!=null && mod.profiles.TryGetValue(client,out var buyer) && buyer.role==Role.Collector &&
-               (!mod.catalog.TryGetValue(item.identifier,out var premium) || premium==null)) return false;
+            if(mod!=null && mod.profiles.TryGetValue(client,out var buyer) &&
+               (buyer.role==Role.Collector || buyer.role==Role.Specialist) &&
+               mod.ResolveCard(item)==null) return false;
             if (item.identifier == Market.Pack) return true;
-            if (mod == null || !mod.catalog.TryGetValue(item.identifier, out var card)) return null;
+            var card = mod?.ResolveCard(item);
+            if (card == null) return null;
             var status = mod.league.StatusOf(card,mod.pool);
             if (!mod.profiles.TryGetValue(client, out var visit))
                 return status == Status.Banned ? false : (bool?)null;
             int percent = visit.OfferPercent(card, status);
-            // Negotiation checks affordability separately against the complete offer.
-            if(visit.role==Role.Collector) return percent>0;
-            return percent > 0 && Visit.Quote(item.unitValue, percent) <= client.GetBudget();
+            // Affordability and over-budget donation are handled by vanilla negotiation.
+            return percent > 0;
         }
 
         internal int Offer(GameItem item, out Visit visit,out Status? collectorStatus)
         {
             collectorStatus=null;
             visit=null;
-            if (item?.identifier == null || !catalog.TryGetValue(item.identifier, out var card) || card == null ||
+            var card = ResolveCard(item);
+            if (card == null ||
                 !PlayerStore.HasInstance || !GeneralHelper.IsItemOwned(item) || item.parentInventory == null ||
                 EmporiumEntry.Instance == null || item.parentInventory != EmporiumEntry.Instance.backInvinvElement) return 100;
             var client = PlayerStore.Instance.currentClientInstance?.GetClientBlueprint();
@@ -399,15 +401,22 @@ namespace DeepSpaceYGO
 
         // Same stage and public modifier as RetailMarkupBuy. Only the native
         // quote and its breakdown see this feature, never the card's saved tags.
-        internal static ItemFeature Attach(GameItem item, bool fighter=false)
+        internal static ItemFeature Attach(GameItem item, Role role)
         {
-            string Id=fighter?"deep_space_ygo.strength_bonus":"deep_space_ygo.fan_bonus";
-            string title=fighter?"强度加成":"情怀加成";
+            string Id = role == Role.Fighter ? "deep_space_ygo.strength_bonus"
+                : role == Role.Specialist ? "deep_space_ygo.specialist_bonus"
+                : "deep_space_ygo.fan_bonus";
+            string title = role == Role.Fighter ? "强度加成"
+                : role == Role.Specialist ? "专收加成"
+                : "情怀加成";
+            int modVal = role == Role.Fighter ? Visit.StrengthBonus
+                : role == Role.Specialist ? Visit.SpecialistBonus
+                : Visit.FanBonus;
             if(item.itemFeatures.Exists(f=>f.identifier==Id)) return null;
             var bonus=new ItemFeature(ItemFeature.FeatureType.ClientTemporary)
                 {identifier=Id,category=Id,valueStage=ItemFeature.ValueStage.Market,isFeatureMatch=true}
                 .SetPublicDisplay(title).SetActualDisplay(title)
-                .SetPreExposedValueMod(fighter?Visit.StrengthBonus:Visit.FanBonus,true);
+                .SetPreExposedValueMod(modVal,true);
             item.AddItemFeature(bonus);
             return bonus;
         }
@@ -425,7 +434,7 @@ namespace DeepSpaceYGO
             if(entry==null) return null;
             int percent=entry.Offer(item,out var visit,out collectorStatus);
             if(percent<=100) return null;
-            if(visit.role==Role.Fan || visit.role==Role.Fighter) return Attach(item,visit.role==Role.Fighter);
+            if(visit.role==Role.Fan || visit.role==Role.Fighter || visit.role==Role.Specialist) return Attach(item,visit.role);
             otherPercent=percent;
             return null;
         }

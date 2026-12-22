@@ -8,6 +8,30 @@ namespace DeepSpaceTCG
     {
         private readonly Dictionary<StoreClient, Visit> profiles = new Dictionary<StoreClient, Visit>();
 
+        internal static bool OwnsLuckyCard(EmporiumEntry store, GameItem equipped)
+        {
+            static bool Owned(GameItem item) =>
+                item?.identifier == Market.LuckyCard && GeneralHelper.IsItemEffectivelyOwned(item);
+
+            if (Owned(equipped)) return true;
+            // GetAllItems also walks trash and hidden stock. Traverse only player storage roots.
+            var items = new List<GameItem>();
+            foreach (var root in new GraphNodeStorage[] {
+                store.invElement, store.selectedBackpack, store.stashHolderElement,
+                store.showcaseElement, store.frontInvinvElement, store.backInvinvElement,
+                store.backInvinvElementCounter, store.bazarLeftinvElement, store.swapBufferElement,
+                store.afterhourInventory, store.afterhourPocketSlotInvLeft,
+                store.afterhourPocketSlotInvRight, store.afterhourPocketSlotInvBackpack, store.hirelingInv
+            })
+            {
+                if (root == null) continue;
+                GraphUtils.CollectAllChildrenType<GameItem>(root, items);
+                if (items.Exists(Owned)) return true;
+                items.Clear();
+            }
+            return false;
+        }
+
         internal static bool CardVisit(StoreClient c) =>
             c?.identifier?.StartsWith("deep_space_tcg.visit.",StringComparison.Ordinal)==true ||
             c?.identifier?.StartsWith("deep_space_tcg.showcase.",StringComparison.Ordinal)==true;
@@ -97,7 +121,7 @@ namespace DeepSpaceTCG
         {
             var visit = Visit.Create(role, pool, random);
             bool added = Queue(PlayerStore.Instance.storeClientManager, visit, true);
-            Report(added ? visit.Name + "已排在下一位，当前交易不会中断。" : "原版队列未接收该访客。");
+            Report(added ? visit.Name + L.Ui("Visitors.next") : L.Ui("Visitors.failed"));
         }
 
         // Separate factory so a future merchant portrait/template can be supplied here.
@@ -138,20 +162,51 @@ namespace DeepSpaceTCG
                     ? dialogues.FormatMerchant(MerchantPrice)
                     : dialogues.duelist_greeting;
                 bool offered = false;
-                string visitSkin = visit.role == Role.Merchant
-                    ? StarArt.PackSkins[random.Next(StarArt.PackSkins.Length)]
-                    : null;
+                var packPool = new List<(string key, int weight)>();
+                int baseTotal = 0;
+                foreach (var c in pool.Cards) if (c.Expansion == null) baseTotal++;
+                if (sv2aPool != null)
+                {
+                    packPool.Add((Market.Pack151, sv2aPool.Count));
+                    packPool.Add((Market.Pack, Math.Max(60, baseTotal - sv2aPool.Count)));
+                }
+                else
+                {
+                    packPool.Add((Market.Pack, Math.Max(60, baseTotal)));
+                }
+                foreach (var kv in expansions)
+                    packPool.Add((kv.Key, Math.Max(60, kv.Value.Pool.Count)));
+
+                var packIds = new HashSet<string>(StringComparer.Ordinal);
+                int totalPackWeight = 0;
+                foreach (var entry in packPool)
+                {
+                    packIds.Add(entry.key);
+                    totalPackWeight += entry.weight;
+                }
+
+                string RollMerchantPackKey()
+                {
+                    int ticket = random.Next(totalPackWeight);
+                    foreach (var entry in packPool)
+                        if ((ticket -= entry.weight) < 0) return entry.key;
+                    return packPool[0].key;
+                }
 
                 bool TryStockMerchantPack()
                 {
                     if (!enabled || !PlayerStore.HasInstance) return false;
-                    var booster = ModHelper.SpawnItem(Market.Pack);
+                    var key = RollMerchantPackKey();
+                    var booster = ModHelper.SpawnItem(key);
                     if (booster == null) return false;
-                    SetPackSkin(booster, visitSkin);
+                    if (key == Market.Pack)
+                        SetPackSkin(booster, MixedPackSkins[random.Next(MixedPackSkins.Length)]);
+                    else if (key == Market.Pack151)
+                        SetPackSkin(booster, "pack_01");
                     if (tempTestMode)
                     {
                         booster.SetValue(MerchantPrice);
-                        booster.shortDescription = "验收特价 1 Credit · 购入后恢复正式市价";
+                        booster.shortDescription = L.Ui("Visitors.special");
                     }
                     if (!PlayerStore.Instance.TryAddDirectSellingItemToTable(booster))
                     {
@@ -166,14 +221,14 @@ namespace DeepSpaceTCG
                     // Modeled after native Lottery Merchant (StoreClient.onItemSold): refill table automatically after every pack purchase.
                     client.onItemSold += (soldItem, paidPrice) =>
                     {
-                        if (!enabled || soldItem == null || soldItem.identifier != Market.Pack) return;
+                        if (!enabled || soldItem == null || !packIds.Contains(soldItem.identifier)) return;
                         if (!PlayerStore.HasInstance || PlayerStore.Instance.currentClientInstance?.GetClientBlueprint() != client) return;
                         try
                         {
                             int refilled = 0;
                             for (int i = 0; i < 4 && TryStockMerchantPack(); i++) refilled++;
                             if (refilled > 0)
-                                log.Log($"卡牌商人自动补货 +{refilled} 包 2×3 卡包（皮肤 {visitSkin}）");
+                                log.Log($"卡牌商人自动补货 +{refilled} 包 2×3 卡包（加权随机池 {packPool.Count} 种）");
                         }
                         catch (Exception ex) { log.Error("卡牌商人自动补货异常: " + ex); }
                     };
@@ -188,9 +243,27 @@ namespace DeepSpaceTCG
                         int placed = 0;
                         if (visit.role == Role.Merchant)
                         {
+                            // Reserve the counter origin before any pack. Refills only use packIds.
+                            var selection = ItemSelectHandler.current;
+                            var equipped = selection == null ? null : selection.GetEquippedItem();
+                            if (!OwnsLuckyCard(EmporiumEntry.Instance, equipped) && random.Next(100) < 35)
+                            {
+                                var lucky = ModHelper.SpawnItem(Market.LuckyCard);
+                                if (lucky != null)
+                                {
+                                    var counter = EmporiumEntry.Instance.frontInvinvElement;
+                                    var first = counter.TryFindOneValidInventorySlot(lucky, true);
+                                    if (first?.itemGridShape == null || first.numTransfer <= 0 ||
+                                        first.itemGridShape.minX != 0 || first.itemGridShape.minY != 0 ||
+                                        counter.childItems.Exists(it => it?.identifier == Market.LuckyCard))
+                                        lucky.Destroy();
+                                    else
+                                        PlayerStore.Instance.TryAddDirectSellingItemToTable(lucky);
+                                }
+                            }
                             // Fill trade table completely with 2x3 packs (unlimited restock while in store)
                             for (int i = 0; i < 20 && TryStockMerchantPack(); i++) placed++;
-                            log.Log($"卡牌商人进店铺满 {placed} 包 2×3 卡包（皮肤 {visitSkin}，支持买后自动无限补货）");
+                            log.Log($"卡牌商人进店铺满 {placed} 包 2×3 卡包（加权随机池 {packPool.Count} 种，支持买后自动无限补货）");
                         }
                         else
                         {
@@ -233,7 +306,7 @@ namespace DeepSpaceTCG
 
         internal StoreClient CreateShowcaseBuyer(bool collector)
         {
-            Role role = collector ? Role.Collector : (random.Next(2) == 0 ? Role.Fighter : Role.Fan);
+            Role role = collector ? Role.Collector : (random.Next(3) switch { 0 => Role.Fighter, 1 => Role.Fan, _ => Role.Hoarder });
             var visit = Visit.Create(role, pool, random);
             var client = collector
                 ? StoreClientList.CreateUpperLowerVisitorLuxury()
@@ -317,9 +390,9 @@ namespace DeepSpaceTCG
         {
             var offer = new BarterOffer
             {
-                barterTextBody = "用一张 R 及以上卡牌换物资",
-                acceptedResponse = "成了，这堆给你。",
-                deniedResponse = "这不是我想要的卡。"
+                barterTextBody = L.Npc("barter"),
+                acceptedResponse = L.Npc("accept"),
+                deniedResponse = L.Npc("reject")
             };
             offer.AddOfferSet(() =>
             {
@@ -339,7 +412,7 @@ namespace DeepSpaceTCG
             offer.conditions.Add(new BarterCondition
             {
                 requiredItemTag = RarePlusTag,
-                requiredDisplay = "R及以上卡牌"
+                requiredDisplay = L.Npc("required")
             });
             return offer;
         }
@@ -349,17 +422,15 @@ namespace DeepSpaceTCG
         {
             if (item?.identifier == null || !client.IsClientBuying()) return null;
             var mod = Active;
-            if(mod!=null && mod.profiles.TryGetValue(client,out var buyer) && buyer.role==Role.Collector &&
+            if(mod!=null && mod.profiles.TryGetValue(client,out var buyer) && (buyer.role==Role.Collector || buyer.role==Role.Hoarder) &&
                (!mod.catalog.TryGetValue(item.identifier,out var premium) || premium==null)) return false;
-            if (item.identifier == Market.Pack) return true;
-            if (mod == null || !mod.catalog.TryGetValue(item.identifier, out var card)) return null;
+            if (mod == null || !mod.catalog.TryGetValue(item.identifier, out var card) || card == null) return null;
             var status = mod.league.StatusOf(card,mod.pool);
             if (!mod.profiles.TryGetValue(client, out var visit))
                 return status == Status.Banned ? false : (bool?)null;
             int percent = visit.OfferPercent(card, status);
-            // Negotiation checks affordability separately against the complete offer.
-            if(visit.role==Role.Collector) return percent>0;
-            return percent > 0 && Visit.Quote(item.unitValue, percent) <= client.GetBudget();
+            // Vanilla negotiation handles client budget capping separately; interest depends only on OfferPercent > 0.
+            return percent > 0;
         }
 
         internal int Offer(GameItem item, out Visit visit,out Status? collectorStatus)
@@ -402,7 +473,7 @@ namespace DeepSpaceTCG
         internal static ItemFeature Attach(GameItem item, bool fighter=false)
         {
             string Id=fighter?"deep_space_tcg.strength_bonus":"deep_space_tcg.fan_bonus";
-            string title=fighter?"强度加成":"情怀加成";
+            string title=fighter?L.Ui("Visitors.strength"):L.Ui("Visitors.favorite");
             if(item.itemFeatures.Exists(f=>f.identifier==Id)) return null;
             var bonus=new ItemFeature(ItemFeature.FeatureType.ClientTemporary)
                 {identifier=Id,category=Id,valueStage=ItemFeature.ValueStage.Market,isFeatureMatch=true}
@@ -466,7 +537,7 @@ namespace DeepSpaceTCG
         internal static void AppendPremium(string heading,List<(string,List<ItemFeature>)> rows,int premium,Status? collectorStatus)
         {
             if(premium<=0 || !collectorStatus.HasValue) return;
-            string label=collectorStatus==Status.Banned ? "禁卡溢价" : "收藏加成";
+            string label=collectorStatus==Status.Banned ? L.Ui("Visitors.banned") : L.Ui("Visitors.collector");
             const string id="deep_space_tcg.collector_premium_display";
             var features=rows.Find(r=>r.Item1==heading).Item2;
             if(features==null)

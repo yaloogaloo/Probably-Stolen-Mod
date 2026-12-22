@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace DeepSpaceTCG
 {
-    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt }
+    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt, Hoarder }
 
     [Serializable]
     internal sealed class Visit
@@ -16,16 +16,7 @@ namespace DeepSpaceTCG
         public string DisplayName(string template) => Name;
         public bool Seller => role == Role.Merchant || role == Role.Duelist;
 
-        public static string Title(Role role) => role switch
-        {
-            Role.Citizen => "刚入坑的萌新",
-            Role.Fighter => "卡牌战力党",
-            Role.Fan => "卡牌情怀党",
-            Role.Collector => "上层区卡牌收集党",
-            Role.Merchant => "卡牌商人",
-            Role.Bankrupt => "破产的牌佬",
-            _ => "决斗者卖家"
-        };
+        public static string Title(Role role) => L.Npc(LocalizationManager.Rule(role).name_key);
 
         public static Visit Create(Role role, CardPool pool, Random rng)
         {
@@ -46,12 +37,19 @@ namespace DeepSpaceTCG
                     break;
                 case Role.Collector: v.budget = rng.Next(2000, 4501); break;
                 case Role.Citizen: v.budget = rng.Next(150, 501); break;
+                case Role.Hoarder:
+                    v.budget = rng.Next(600, 1801);
+                    var types = pool.Cards.Select(c => c.Type)
+                        .Where(t => !string.IsNullOrEmpty(t) && t != "other" && t != "其")
+                        .Distinct().ToArray();
+                    if (types.Length > 0) v.favorite = types[rng.Next(types.Length)];
+                    break;
                 default:
                     v.budget = rng.Next(500, 1501);
                     if (role == Role.Fan)
                     {
                         // In the 531-card catalogue, C (except fossils), RR, AR and ex are Pokémon.
-                        var names=pool.Cards.Where(c=>(c.Rarity=="C" && !c.Name.StartsWith("陳舊的")) ||
+                        var names=pool.Cards.Where(c=>(c.Rarity=="C" && !c.Name.StartsWith("陈旧的") && !c.Name.StartsWith("陳舊的")) ||
                             c.Rarity=="RR" || c.Rarity=="AR" || c.Name.EndsWith("ex",StringComparison.OrdinalIgnoreCase))
                             .Select(c=>Family(c.Name)).Where(n=>n.Length>0).Distinct().ToArray();
                         if(names.Length>0) v.favorite=names[rng.Next(names.Length)];
@@ -66,23 +64,26 @@ namespace DeepSpaceTCG
             if(string.IsNullOrWhiteSpace(name)) return "";
             name=name.Trim();
             if(name.EndsWith("ex",StringComparison.OrdinalIgnoreCase)) name=name.Substring(0,name.Length-2);
-            foreach(var prefix in new[]{"超級","閃光","阿羅拉 ","奇樹的"})
+            foreach(var prefix in new[]{"超级","闪光","阿罗拉 ","奇树的","超級","閃光","阿羅拉 ","奇樹的"})
                 if(name.StartsWith(prefix,StringComparison.Ordinal)) name=name.Substring(prefix.Length);
             return name.TrimEnd('X','Y').Split(' ')[0];
         }
 
         // 0 means refused. Percentages affect the live offer only.
-        internal const int FanBonus = 75, StrengthBonus = 40;
+        internal const int FanBonus = 900, StrengthBonus = 40;
         public int OfferPercent(Card card, Status status)
         {
             if (Seller) return 0;
-            if (card == null) return role==Role.Collector ? 0 : 100;
+            if (card == null) return (role==Role.Collector || role==Role.Hoarder) ? 0 : 100;
             if (role == Role.Bankrupt) return 0;
             if (status == Status.Banned && role != Role.Collector) return 0;
             if (role == Role.Collector)
                 return status == Status.Banned ? 200 : (CardPool.Rank(card) < 2 ? 0 : 120);
+            if (role == Role.Hoarder)
+                return (!string.IsNullOrEmpty(favorite) && card.Type == favorite) ? 100 : 0;
             if (role == Role.Fighter && status == Status.Hot) return 100+StrengthBonus;
-            if (role == Role.Fan && !string.IsNullOrEmpty(favorite) && card.Name.Contains(favorite)) return 100+FanBonus;
+            if (role == Role.Fan && !string.IsNullOrEmpty(favorite) &&
+                (card.Name.Contains(favorite) || card.DisplayName.Contains(favorite))) return 100+FanBonus;
             return 100;
         }
 
@@ -98,25 +99,26 @@ namespace DeepSpaceTCG
         public bool queued;
         public bool upperRoll;
 
+        static readonly Role[] GuestRoles={Role.Citizen,Role.Fighter,Role.Fan,Role.Hoarder,Role.Duelist,Role.Bankrupt};
         public static Agenda Plan(int day, int seed, CardPool pool)
         {
             var rng = new Random(unchecked(seed ^ (day * 1000003)));
             var visits = new System.Collections.Generic.List<Visit>();
-            if ((day - 1) % 7 == 0 || rng.Next(100) < 25)
-                visits.Add(Visit.Create(Role.Merchant, pool, rng));
-            int roll = rng.Next(100);
-            if (roll < 75) // 75% 总概率：买家、散卡卖家与以物换物合并池，内部随机分配
+            decimal merchant=LocalizationManager.Rule(Role.Merchant).weekly_weight[(day-1)%7];
+            if (merchant==1 || (decimal)rng.NextDouble()<merchant)
+                visits.Add(Visit.Create(Role.Merchant,pool,rng));
+            // One mutually exclusive guest slot. The collector replaces an eligible
+            // buyer only when the native queue already contains an upper visitor.
+            decimal roll=(decimal)rng.NextDouble();
+            foreach (var role in GuestRoles)
             {
-                int r = rng.Next(100);
-                Role picked = r < 20 ? Role.Citizen
-                            : r < 38 ? Role.Fighter
-                            : r < 56 ? Role.Fan
-                            : r < 70 ? Role.Duelist
-                            : r < 88 ? Role.Collector
-                            : Role.Bankrupt;
-                visits.Add(Visit.Create(picked, pool, rng));
+                roll-=LocalizationManager.Rule(role).daily_rate.Value;
+                if(roll>=0) continue;
+                visits.Add(Visit.Create(role,pool,rng));
+                break;
             }
-            return new Agenda { day=day, visits=visits.ToArray(), queued=false, upperRoll=rng.Next(4)==0 };
+            bool upper=(decimal)rng.NextDouble()<LocalizationManager.Rule(Role.Collector).daily_rate.Value;
+            return new Agenda { day=day, visits=visits.ToArray(), queued=false, upperRoll=upper };
         }
     }
 }

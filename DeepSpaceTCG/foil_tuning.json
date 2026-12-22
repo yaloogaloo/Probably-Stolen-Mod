@@ -1,0 +1,59 @@
+{
+  "R": {
+    "_EtchStrength": 0.08,
+    "_EtchScale": 3,
+    "_GlitterStrength": 0.55,
+    "_RainbowStrength": 0.72,
+    "_GoldTintStrength": 0.32,
+    "_HoloBlend": 0.78,
+    "_CustomReliefStrength": 0
+  },
+  "RR": {
+    "_RRSweepPeak": 0.75,
+    "_RRSweepHalfWidth": 0.045,
+    "_RRSweepTextWeight": 0.65,
+    "_EtchStrength": 0.12,
+    "_EtchScale": 3.5,
+    "_GlitterStrength": 0.72,
+    "_RainbowStrength": 0.86,
+    "_GoldTintStrength": 0.32,
+    "_HoloBlend": 0.82,
+    "_CustomReliefStrength": 0
+  },
+  "AR": {
+    "_EtchStrength": 0.08,
+    "_EtchScale": 3,
+    "_GlitterStrength": 0.55,
+    "_RainbowStrength": 0.65,
+    "_GoldTintStrength": 0.32,
+    "_HoloBlend": 0.7,
+    "_CustomReliefStrength": 0
+  },
+  "SR": {
+    "_EtchStrength": 0.14,
+    "_EtchScale": 5.0,
+    "_GlitterStrength": 0.68,
+    "_RainbowStrength": 0.72,
+    "_GoldTintStrength": 0.32,
+    "_HoloBlend": 0.82,
+    "_CustomReliefStrength": 0.42
+  },
+  "SAR": {
+    "_EtchStrength": 0.12,
+    "_EtchScale": 3.8,
+    "_GlitterStrength": 0.90,
+    "_RainbowStrength": 0.92,
+    "_GoldTintStrength": 0.32,
+    "_HoloBlend": 0.88,
+    "_CustomReliefStrength": 0.45
+  },
+  "UR": {
+    "_EtchStrength": 0.16,
+    "_EtchScale": 4.2,
+    "_GlitterStrength": 0.55,
+    "_RainbowStrength": 0.76,
+    "_GoldTintStrength": 0.25,
+    "_HoloBlend": 0.88,
+    "_CustomReliefStrength": 0.48
+  }
+}

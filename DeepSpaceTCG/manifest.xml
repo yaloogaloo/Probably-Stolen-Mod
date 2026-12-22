@@ -3,8 +3,8 @@
   <ID>deep_space_tcg</ID>
   <Name>Deep Space TCG</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.6.20</ModVersion>
-  <Description>Deep Space TCG v0.6.20: The bankrupt card trader barters for R and above cards.</Description>
+  <ModVersion>0.6.69</ModVersion>
+  <Description>Deep Space TCG v0.6.69 — Zero-coupling expansion architecture (packs.json + dynamic MergeExpansionCards/UI with lang->en->zh-CN->pack_meta fallback, scrubbed legacy expansion i18n from base mod).</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
   <Dependencies />

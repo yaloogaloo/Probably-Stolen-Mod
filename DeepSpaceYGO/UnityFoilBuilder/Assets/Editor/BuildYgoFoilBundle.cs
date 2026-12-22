@@ -10,21 +10,28 @@ namespace DeepSpaceYGO.UnityFoilBuilder
         const string MatPath = "Assets/Materials/YgoFoilMat.mat";
         const string BundleFileName = "ygo_foil.bundle";
         const string FoilDir = "Assets/Textures/Foil";
+        const string RealYgoDir = "Assets/Textures/Foil/real_ygo";
+        const string FoilV2Dir = "Assets/Textures/Foil/foil_v2";
+        const string FoilV3Dir = "Assets/Textures/Foil/foil_v3";
 
-        // YGO-only OSS foils (MSE201) + grain/glitter only from holo-card-studio + OCG rainbow LUT.
-        // Intentionally excludes pokemon-style geometric/illusion/cosmos textures.
+        // Legacy Rank0-4 assets kept. V4 reuses the packed V3 facet textures.
         static readonly string[] FoilTextures =
         {
             FoilDir + "/secretfoil.png",
-            FoilDir + "/secretfoil2.png",
-            FoilDir + "/parallelfoil.png",
-            FoilDir + "/ultimatefoil.png",
-            FoilDir + "/ultrafoil.png",
+            RealYgoDir + "/secretfoil.png",
             FoilDir + "/20thser.png",
+            RealYgoDir + "/20thser.png",
+            FoilDir + "/parallelfoil.png",
             FoilDir + "/goldfoil.png",
             FoilDir + "/glitter.png",
+            FoilDir + "/ocg_glitter.png",
             FoilDir + "/grain.png",
             FoilDir + "/foil_rainbow_lut.png",
+            // Foil V2 kept in bundle for regression / rollback only (not used by Rank5-7 path).
+            FoilV2Dir + "/foil_v2_diag_pack.png",
+            FoilV2Dir + "/foil_v2_ortho_pack.png",
+            FoilV3Dir + "/foil_v3_diag_light.png",
+            FoilV3Dir + "/foil_v3_ortho_light.png",
         };
 
         [MenuItem("Tools/DeepSpaceYGO/Build Foil AssetBundle")]
@@ -147,15 +154,22 @@ namespace DeepSpaceYGO.UnityFoilBuilder
                 if (importer == null) continue;
 
                 bool lut = path.IndexOf("rainbow_lut", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool foilData = path.IndexOf("foil_v2_", System.StringComparison.OrdinalIgnoreCase) >= 0
+                              || path.IndexOf("/foil_v2/", System.StringComparison.OrdinalIgnoreCase) >= 0
+                              || path.IndexOf("foil_v3_", System.StringComparison.OrdinalIgnoreCase) >= 0
+                              || path.IndexOf("/foil_v3/", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 importer.textureType = TextureImporterType.Default;
                 importer.mipmapEnabled = !lut;
                 importer.wrapMode = TextureWrapMode.Repeat;
                 importer.filterMode = FilterMode.Bilinear;
-                importer.sRGBTexture = true;
-                importer.alphaIsTransparency = !lut;
+                // foil_v2/v3 packs are linear data — never sRGB.
+                importer.sRGBTexture = !foilData;
+                importer.alphaIsTransparency = !lut && !foilData;
                 importer.maxTextureSize = lut ? 1024 : 2048;
                 importer.textureCompression = TextureImporterCompression.Uncompressed;
                 importer.crunchedCompression = false;
+                if (foilData)
+                    importer.anisoLevel = 2;
                 importer.SaveAndReimport();
             }
         }
@@ -189,23 +203,55 @@ namespace DeepSpaceYGO.UnityFoilBuilder
             mat.SetVector("_ArtRect", new Vector4(0.110f, 0.289f, 0.890f, 0.826f));
             mat.SetVector("_NameRect", new Vector4(0.075f, 0.875f, 0.835f, 0.945f));
             mat.SetVector("_StampRect", new Vector4(0.28f, 0.12f, 0.72f, 0.30f));
+            // Bake non-zero Rank5/6/7 FoilV4 defaults into AB material (never ship as 0).
+            mat.SetFloat("_FoilEnabled", 1f);
+            mat.SetFloat("_TiltSensitivity", 1f);
+            mat.SetFloat("_V4Coupling", 1.0f);
+            mat.SetFloat("_V4Direction", 1.0f);
+            mat.SetFloat("_V4Saturation", 1.02f);
+            mat.SetFloat("_FoilStrength", 1.0f);
+            mat.SetFloat("_FoilTiling", 1.3f);
+            mat.SetFloat("_RainbowStrength", 1.2f);
+            mat.SetFloat("_SparkleStrength", 1.68f);
+            mat.SetFloat("_BandWidth", 0.07f);
+            mat.SetFloat("_TextBoxMask", 0.35f);
+            mat.SetFloat("_NameTintStrength", 1.0f);
+            mat.SetFloat("_BorderBoost", 0.0f);
+            mat.SetFloat("_CrBorderBoost", 1.0f);
+            mat.SetFloat("_SpecStrength", 1.07f);
+            mat.SetFloat("_AnisoSharpness", 4.0f);
+            mat.SetFloat("_RestMix", 0.42f);
+            mat.SetFloat("_DebugView", 0f);
+            mat.SetFloat("_CardAspect", 140f / 202f);
 
-            var secret = LoadTex(FoilDir + "/secretfoil.png");
-            var ser20 = LoadTex(FoilDir + "/20thser.png");
-            if (ser20 == null) ser20 = LoadTex(FoilDir + "/parallelfoil.png");
+            var secret = LoadTex(FoilDir + "/secretfoil.png") ?? LoadTex(RealYgoDir + "/secretfoil.png");
+            var ser20 = LoadTex(FoilDir + "/20thser.png") ?? LoadTex(RealYgoDir + "/20thser.png");
             var glitter = LoadTex(FoilDir + "/glitter.png");
+            var v4Glitter = LoadTex(FoilDir + "/ocg_glitter.png") ?? throw new FileNotFoundException("ocg_glitter.png");
             var grain = LoadTex(FoilDir + "/grain.png");
             var gold = LoadTex(FoilDir + "/goldfoil.png");
             var rainbow = LoadTex(FoilDir + "/foil_rainbow_lut.png");
+            var v2diag = LoadTex(FoilV2Dir + "/foil_v2_diag_pack.png");
+            var v2ortho = LoadTex(FoilV2Dir + "/foil_v2_ortho_pack.png");
+            var v3diag = LoadTex(FoilV3Dir + "/foil_v3_diag_light.png");
+            var v3ortho = LoadTex(FoilV3Dir + "/foil_v3_ortho_light.png");
 
             if (secret != null) mat.SetTexture("_FoilCross", secret);
             if (ser20 != null) mat.SetTexture("_FoilDiag", ser20);
             if (glitter != null) mat.SetTexture("_FoilSparkle", glitter);
+            mat.SetTexture("_FoilV4Glitter", v4Glitter);
             if (grain != null) mat.SetTexture("_FoilGrain", grain);
             if (gold != null) mat.SetTexture("_FoilGold", gold);
             if (rainbow != null) mat.SetTexture("_FoilRainbow", rainbow);
+            if (v2diag != null) mat.SetTexture("_FoilV2Diag", v2diag);
+            if (v2ortho != null) mat.SetTexture("_FoilV2Ortho", v2ortho);
+            if (v3diag != null) mat.SetTexture("_FoilV3Diag", v3diag);
+            if (v3ortho != null) mat.SetTexture("_FoilV3Ortho", v3ortho);
             mat.SetTexture("_StampTex", null);
             mat.SetFloat("_StampEnabled", 0f);
+
+            if (v3diag == null || v3ortho == null)
+                Debug.LogError("[DeepSpaceYGO] FoilV3 lightness carriers missing at material bake — Rank5-7 will be blank.");
 
             EditorUtility.SetDirty(mat);
         }

@@ -1,0 +1,9 @@
+{
+  "id": "sample_series",
+  "name_zh": "示例系列",
+  "name_en": "Sample Series",
+  "pack_item_id": "sample_series.booster",
+  "enabled": false,
+  "reuse_slots": true,
+  "cover": "Textures/packs/cover.png"
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>sample_series</ID>
+  <Name>Sample Series</Name>
+  <Author>Author</Author>
+  <ModVersion>1.0.0</ModVersion>
+  <Description>Deep Space TCG standalone data expansion</Description>
+  <GameVersions />
+  <Prerequisites><Mod>deep_space_tcg</Mod></Prerequisites>
+  <Assemblies><Assembly>DeepSpaceTCG.ExpansionStub.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

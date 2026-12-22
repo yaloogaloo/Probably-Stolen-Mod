@@ -1,11 +1,8 @@
+// 注意：请勿在此添加 "title" / "description" / "visibility"，否则 steamcmd 上传时会覆盖 Steam 创意工坊默认（英文）页面的标题与介绍。
 "workshopitem"
 {
 	"appid"		"4348910"
 	"publishedfileid"		"3858124599"
 	"contentfolder"		"D:\\project\\modder\\Probably Stolen\\DeepSpaceTCG\\package\\deep_space_tcg"
-	"previewfile"		"D:\\Temp\\deep_space_tcg_workshop_preview.jpg"
-	"visibility"		"0"
-	"title"		"Deep Space TCG"
-	"description"		"Deep Space TCG v0.6.18: Singles sellers still visit after showcase buyers are predicted. 作者：自由的海鸥"
-	"changenote"		"v0.6.18: Singles sellers still visit after showcase buyers are predicted."
+	"changenote"		"v0.6.66 更新 / Update:\n1) 新增原版规范工具「幸运卡片」(Lucky Card, 3x2)：支持右键装备、单点速拆与左键框选批量拆包，统一 5 张/页翻页结算框（按最高稀有度及单包总估值降序）。 / Added vanilla-aligned Lucky Card (3x2 Tool) for single-click quick-open and drag-box batch pack opening with a unified paginated result modal.\n2) 市场委托「xx属性卡牌」交付数量由 200 下调至 120。 / Lowered attribute-type market commission requirement from 200 to 120.\n3) 集成西班牙语 (es) 本地化，并优化 SV2a(151) 专属卡包、商人加权随机货架与拓展包加载支持。 / Added Spanish (es) localization, plus SV2a (151) pack, weighted merchant shelves, and expansion pack loader improvements."
 }

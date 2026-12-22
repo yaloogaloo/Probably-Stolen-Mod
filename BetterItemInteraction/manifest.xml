@@ -3,8 +3,8 @@
   <ID>selected_sheet_storage</ID>
   <Name>更好的物品交互 | Better Item Interaction</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>1.5.0</ModVersion>
-  <Description>Better item interactions: water pitcher filter swaps, selected storage-page insertion, scene vending-machine deposits, native multi-selection shortcuts, and optional ESC hovered-window priority (disabled by default).</Description>
+  <ModVersion>1.6.0</ModVersion>
+  <Description>Better item interactions: appraisal quote Enter-to-submit, water pitcher filter swaps, selected storage-page insertion, scene vending-machine deposits, native multi-selection shortcuts, and optional ESC hovered-window priority (disabled by default).</Description>
   <GameVersions><Version>0.46D</Version></GameVersions>
   <Prerequisites />
   <Assemblies><Assembly>BetterItemInteraction.dll</Assembly></Assemblies>

@@ -7,6 +7,10 @@ namespace DeepSpaceTCG
     internal sealed class Market
     {
         public const string Pack = "deep_space_tcg.booster";
+        public const string Pack151 = "deep_space_tcg.booster_151";
+        public const string PremiumPack = "deep_space_tcg.premium_booster";
+        public const string FoilToken = "deep_space_tcg.foil_token";
+        public const string LuckyCard = "deep_space_tcg.lucky_card";
         public const string Prefix = "deep_space_tcg.card.";
         public readonly int PackPrice;
         private readonly int[] percent;
@@ -24,10 +28,10 @@ namespace DeepSpaceTCG
 
         public static string Label(Status status) => status switch
         {
-            Status.Banned => "本周禁卡",
-            Status.Hot => "冠军热门",
-            Status.Cold => "垫底冷门",
-            _ => "普通"
+            Status.Banned => L.Ui("Market.ban"),
+            Status.Hot => L.Ui("Market.hot"),
+            Status.Cold => L.Ui("Market.cold"),
+            _ => L.Ui("Market.normal")
         };
 
         public int Premium(Status status) => checked(percent[(int)status] * 100);

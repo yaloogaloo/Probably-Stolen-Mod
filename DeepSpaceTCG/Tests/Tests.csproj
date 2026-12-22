@@ -10,6 +10,9 @@
     <Compile Include="../CardTooltip.cs" />
     <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="true" />
     <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" />
+    <Compile Include="../FoilTuning.cs" />
+    <Compile Include="../LocalizationManager.cs" />
+    <Compile Include="../Expansion.cs" />
     <Compile Include="../CardPool.cs" />
     <Compile Include="../CardImages.cs" />
     <Compile Include="../Acceptance.cs" />

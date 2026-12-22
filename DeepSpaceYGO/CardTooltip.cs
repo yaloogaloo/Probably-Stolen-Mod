@@ -48,7 +48,9 @@ namespace DeepSpaceYGO
         internal static void AppendEntityLines(RichTextBuilder builder, Card card, Status status)
         {
             if (builder == null || card == null) return;
+            string cat = string.IsNullOrEmpty(card.Category) ? "效果" : card.Category;
             builder.AddLine($"[标签] {card.DisplayRarity}", true, RenderHandler.ColorPalette.LightCyan);
+            builder.AddLine($"[标签] {cat}", true, RenderHandler.ColorPalette.LightCyan);
             string trend = TrendTag(status);
             if (!string.IsNullOrEmpty(trend))
                 builder.AddLine($"[标签] {trend}", true, TrendPalette(status));
@@ -68,7 +70,9 @@ namespace DeepSpaceYGO
             sb.Append("<color=").Append(TypeCyanHex).Append(CardPool.Rank(card)>=4 ? ">[卡牌] [奢侈品]</color>\n" : ">[卡牌]</color>\n");
             sb.Append("<color=").Append(ValueGreenHex).Append(">预估价值：").Append(price)
               .Append("，基础价值：").Append(card.BasePrice).Append("</color>\n");
-            sb.Append("<color=").Append(TypeCyanHex).Append(">[标签] ").Append(card.DisplayRarity).Append("</color>");
+            string cat = string.IsNullOrEmpty(card.Category) ? "效果" : card.Category;
+            sb.Append("<color=").Append(TypeCyanHex).Append(">[标签] ").Append(card.DisplayRarity).Append("</color>\n");
+            sb.Append("<color=").Append(TypeCyanHex).Append(">[标签] ").Append(cat).Append("</color>");
             string trend = TrendTag(status);
             if (!string.IsNullOrEmpty(trend))
                 sb.Append("\n<color=").Append(TrendHex(status)).Append(">[标签] ").Append(trend).Append("</color>");

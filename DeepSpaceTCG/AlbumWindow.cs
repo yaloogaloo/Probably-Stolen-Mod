@@ -21,7 +21,7 @@ namespace DeepSpaceTCG
         private CardUI zoomOverlay;
         private CardUI activeAlbumUI;
         private Vector2? savedAlbumPos;
-        private static readonly string[] Grades = { "全部", "C", "U", "R", "RR", "AR", "SR", "SAR", "UR" };
+        
 
         internal bool TryGetCard(string key, out Card card)
         {
@@ -43,10 +43,13 @@ namespace DeepSpaceTCG
         private long BinderTotal=>album.Total(pool,market,league);
         private TextMeshProUGUI totalLabel;
 
+        private const string LockedKey = "album.locked.v1";
+
         internal void SaveAlbumState()
         {
             ModHelper.SetModData(id, AlbumKey, album.Save());
             ModHelper.SetModData(id, StoredKey, album.SaveStored());
+            ModHelper.SetModData(id, LockedKey, album.SaveLocked());
             if(totalLabel!=null) totalLabel.text=Album.ValueLabel(BinderTotal);
         }
 
@@ -75,6 +78,7 @@ namespace DeepSpaceTCG
         {
             album.Restore(ModHelper.GetModData(id, AlbumKey, ""));
             album.RestoreStored(ModHelper.GetModData(id, StoredKey, ""));
+            album.RestoreLocked(ModHelper.GetModData(id, LockedKey, ""));
             Remember(Holdings());
         }
 
@@ -93,7 +97,7 @@ namespace DeepSpaceTCG
             private static void Postfix(GameItem __0)
             {
                 var entry = Active;
-                if (entry != null && __0?.identifier == Market.Pack && entry.tempTestMode)
+                if (entry != null && __0?.identifier != null && (__0.identifier == Market.Pack || __0.identifier == Market.Pack151 || entry.expansions.ContainsKey(__0.identifier)) && entry.tempTestMode)
                     entry.Refresh(__0, null);
                 if (entry != null && __0?.identifier != null && entry.catalog.TryGetValue(__0.identifier, out var card)
                     && card != null && GeneralHelper.IsItemEffectivelyOwned(__0))
@@ -190,6 +194,8 @@ namespace DeepSpaceTCG
         }
 
         int spreadPages;
+        bool filterByAttribute;
+        TMP_InputField albumSearchInput;
         TextMeshProUGUI filteredLabel,pageLabel;
 
         private void ReleaseSpread()
@@ -197,6 +203,7 @@ namespace DeepSpaceTCG
             if(spread!=null) UnityEngine.Object.Destroy(spread.gameObject);
             pendingFaces.Clear();
             spread=null;
+            albumSearchInput=null;
             totalLabel=filteredLabel=pageLabel=null;
             updateControls.Clear();
             Array.Clear(bindPocket,0,bindPocket.Length);
@@ -211,14 +218,20 @@ namespace DeepSpaceTCG
             {
                 if (album.Stored.Count == 0 && PlayerStore.HasInstance) LoadAlbum();
                 filter.Grade = 0;
+                filter.Type = 0;
+                filter.Search = "";
                 filter.Page = 0;
+                filterByAttribute = false;
+                if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
             }
             var rows=album.View(pool,market,league,filter);
             spreadPages=Math.Max(1,(rows.Length+Album.Filter.PageSize-1)/Album.Filter.PageSize);
             filter.Page=Math.Min(filter.Page,spreadPages-1);
             if(opening)
             {
-                activeAlbumUI=new CardUI(art,AlbumId,"宝可梦卡册",920,630,OnAlbumClosed,true);
+                // ESC goes through StoreUIManager.CloseTopmostEscapeTarget + PaperPanelFocusStamp,
+                // not CustomUIManager.closeOnEscape (avoids closing album and trade UI together).
+                activeAlbumUI=new CardUI(art,AlbumId,L.Ui("AlbumWindow.title"),920,630,OnAlbumClosed,true,false);
                 var background=activeAlbumUI.Body.GetComponent<Image>();
                 background.color=RGB(0x15171d);
                 background.raycastTarget=true;
@@ -234,8 +247,8 @@ namespace DeepSpaceTCG
             else if(opening) spread.SetParent(activeAlbumUI.Body,false);
 
             foreach(var update in updateControls) update();
-            filteredLabel.text=$"筛选 {rows.Length} 种";
-            pageLabel.text=$"已收录 {album.Stored.Count} 种 · 第 {filter.Page+1}/{spreadPages} 页";
+            filteredLabel.text=L.F("AlbumWindow.count",rows.Length);
+            pageLabel.text=L.F("AlbumWindow.pages",album.Stored.Count,filter.Page+1,spreadPages);
             totalLabel.text=Album.ValueLabel(BinderTotal);
             pendingFaces.Clear();
             for(int i=0;i<bindPocket.Length;i++)
@@ -253,6 +266,20 @@ namespace DeepSpaceTCG
             spread.gameObject.SetActive(true);
             activeAlbumUI.Window.Show();
             if(savedAlbumPos.HasValue) activeAlbumUI.Window.Rect.anchoredPosition=savedAlbumPos.Value;
+            TouchAlbumFocus();
+        }
+
+        internal static GameObject AlbumEscapePanel()
+        {
+            var window=Active?.activeAlbumUI?.Window;
+            if(window==null || !window.IsAlive || !window.IsVisible) return null;
+            return window.root!=null ? window.root : window.Rect!=null ? window.Rect.gameObject : null;
+        }
+
+        internal void TouchAlbumFocus()
+        {
+            var panel=AlbumEscapePanel();
+            if(panel!=null) PaperPanelFocusStamp.BumpPanel(panel);
         }
 
         private void BuildSpread(CardUI ui)
@@ -263,11 +290,11 @@ namespace DeepSpaceTCG
             leather.color=leather.texture!=null?White:Color.clear;
             leather.raycastTarget=false;
             void Refresh() { filter.Page=0; ShowAlbum(); }
-            void Chip(string text,float x,float w,Func<bool> selected,Action action)
+            void Chip(Transform parent,string text,float x,float w,Func<bool> selected,Action action,int fontSize=14)
             {
-                var b=Box(p,x,13,w,25,Color.clear);
+                var b=Box(parent,x,13,w,25,Color.clear);
                 Click(b,action);
-                var label=ui.Text(b.transform,text,0,0,w,25,14,White,TextAlignmentOptions.Center,true);
+                var label=ui.Text(b.transform,text,0,0,w,25,fontSize,White,TextAlignmentOptions.Center,true);
                 updateControls.Add(()=>{
                     bool on=selected();
                     b.color=on?RGB(0xd7ba86):new Color(.28f,.31f,.35f,.48f);
@@ -294,23 +321,214 @@ namespace DeepSpaceTCG
                 }
             }
             Arrow(20,13,true,1,()=>{filter.Descending=!filter.Descending;Refresh();});
-            string[] sorts={"默认","稀有度","价值"};
+            string[] sorts={L.Ui("AlbumWindow.default"),L.Ui("AlbumWindow.rarity"),L.Ui("AlbumWindow.price")};
             int k=0;
             foreach(int sort in new[]{1,2,0})
-                Chip(sorts[sort],55+64*k++,60,()=>filter.Sort==sort,()=>{filter.Sort=sort;Refresh();});
-            k=0;
+                Chip(p,sorts[sort],55+64*k++,60,()=>filter.Sort==sort,()=>{filter.Sort=sort;Refresh();});
+
+            // Left-page search box: x=251..445 (w=194), never overlaps sort buttons (end at 243) or center spine (460).
+            var searchFrame=Box(p,251,13,194,25,new Color(.36f,.40f,.48f,.78f));
+            var searchBg=Box(searchFrame.transform,1,1,192,23,new Color(.08f,.09f,.12f,.94f));
+            var viewport=Node(searchBg.transform,6,0,164,23);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var inputText=ui.Text(viewport,"",0,0,164,23,13,White,TextAlignmentOptions.MidlineLeft,false);
+            inputText.enableWordWrapping=false;
+            inputText.richText=true;
+            var placeholderText=ui.Text(viewport,L.Ui("AlbumWindow.search"),0,0,164,23,13,new Color(.65f,.68f,.74f,.65f),TextAlignmentOptions.MidlineLeft,false);
+            placeholderText.enableWordWrapping=false;
+            var input=searchBg.gameObject.AddComponent<TMP_InputField>();
+            input.targetGraphic=searchBg;
+            input.textViewport=viewport;
+            input.textComponent=inputText;
+            input.placeholder=placeholderText;
+            input.fontAsset=inputText.font;
+            input.pointSize=13;
+            input.richText=true;
+            input.caretColor=Gold;
+            input.selectionColor=new Color(.84f,.73f,.53f,.32f);
+            input.characterLimit=96;
+            input.SetTextWithoutNotify(filter.Search ?? "");
+            input.onValueChanged.AddListener(v=>{
+                filter.Search=v ?? "";
+                Refresh();
+            });
+            albumSearchInput=input;
+            var clearBtn=Box(searchBg.transform,172,2,18,19,Color.clear);
+            Click(clearBtn,()=>{ if(albumSearchInput!=null) albumSearchInput.text=""; });
+            ui.Text(clearBtn.transform,"×",0,0,18,19,14,new Color(.75f,.78f,.84f,.85f),TextAlignmentOptions.Center,true);
+            updateControls.Add(()=>{ clearBtn.gameObject.SetActive(!string.IsNullOrEmpty(filter.Search)); });
+
+            // Right-page geometric swap icon + rarity/attribute chips strictly within x=474..894 (page right bound 902).
+            var modeBtn=Box(p,474,13,28,25,new Color(.86f,.72f,.5f,.13f));
+            var modeParts=new List<Image>(6);
+            Image Seg(float sx,float sy,float sw,float sh,float rot=0f)
+            {
+                var seg=Box(modeBtn.transform,sx,sy,sw,sh,Gold);
+                seg.raycastTarget=false;
+                if(rot!=0f) seg.rectTransform.localEulerAngles=new Vector3(0,0,rot);
+                modeParts.Add(seg);
+                return seg;
+            }
+            // Top right-pointing arrow
+            Seg(6,8,15,2);
+            Seg(16,5.5f,6,2,-45f);
+            Seg(16,10.5f,6,2,45f);
+            // Bottom left-pointing arrow
+            Seg(7,15,15,2);
+            Seg(6,12.5f,6,2,45f);
+            Seg(6,17.5f,6,2,-45f);
+            var modeTip=modeBtn.gameObject.AddComponent<CustomUITooltipTrigger>();
+            Click(modeBtn,()=>{ filterByAttribute=!filterByAttribute; ShowAlbum(); });
+            var rarityGroup=Node(p,0,0,920,40).gameObject;
+            var attrGroup=Node(p,0,0,920,40).gameObject;
+            float rx=506;
             foreach(int g in new[]{0,8,7,6,5,4,3,2,1})
-                Chip(Grades[g],474+48*k++,44,()=>filter.Grade==g,()=>{filter.Grade=g;Refresh();});
+            {
+                float cw=g==0?44:40;
+                Chip(rarityGroup.transform,g==0?L.Ui("AlbumWindow.all"):L.Grade(CardPool.Grades[g-1]),rx,cw,
+                    ()=>filter.Grade==g,()=>{filter.Grade=g;Refresh();},13);
+                rx+=cw+3;
+            }
+            float ax=506;
+            for(int t=0;t<Album.Filter.Types.Length;t++)
+            {
+                int typeIdx=t;
+                float cw=typeIdx==0?36:30;
+                string lbl=typeIdx==0?L.Ui("AlbumWindow.all"):LocalizationManager.Get("ui","type."+Album.Filter.Types[typeIdx],Album.Filter.Types[typeIdx]);
+                Chip(attrGroup.transform,lbl,ax,cw,()=>filter.Type==typeIdx,()=>{filter.Type=typeIdx;Refresh();},13);
+                ax+=cw+2;
+            }
+            updateControls.Add(()=>{
+                modeBtn.color=filterByAttribute?new Color(.42f,.64f,.88f,.24f):new Color(.86f,.72f,.5f,.13f);
+                var iconColor=filterByAttribute?RGB(0x9ed4ff):Gold;
+                foreach(var seg in modeParts) seg.color=iconColor;
+                modeTip.tooltipText=filterByAttribute?L.Ui("AlbumWindow.tipAttr"):L.Ui("AlbumWindow.tipRarity");
+                rarityGroup.SetActive(!filterByAttribute);
+                attrGroup.SetActive(filterByAttribute);
+            });
             Arrow(16,284,false,-1,()=>{filter.Page--;ShowAlbum();});
             Arrow(874,284,false,1,()=>{filter.Page++;ShowAlbum();});
-            filteredLabel=ui.Text(p,"",22,595,166,26,14,White);
-            totalLabel=ui.Text(p,"",240,595,440,26,15,Gold,TextAlignmentOptions.Center,true);
+            filteredLabel=ui.Text(p,"",22,595,112,26,14,White);
+            filteredLabel.enableWordWrapping=false;
+            var bannerClip=Node(p,136,596,232,24);
+            bannerClip.gameObject.AddComponent<RectMask2D>();
+            var bannerLabel=ui.Text(bannerClip,"",0,0,232,24,11.5f,new Color(.70f,.72f,.76f,.78f),TextAlignmentOptions.MidlineLeft,false);
+            bannerLabel.enableAutoSizing=true;
+            bannerLabel.fontSizeMin=9.5f;
+            bannerLabel.fontSizeMax=11.5f;
+            bannerLabel.enableWordWrapping=false;
+            bannerLabel.overflowMode=TextOverflowModes.Ellipsis;
+            bannerLabel.raycastTarget=false;
+            var banner=bannerClip.gameObject.AddComponent<AlbumTipBanner>();
+            banner.Init(bannerLabel,AlbumTipKeys);
+            totalLabel=ui.Text(p,"",370,595,180,26,15,Gold,TextAlignmentOptions.Center,true);
             totalLabel.enableAutoSizing=true;
             totalLabel.fontSizeMin=10;
             totalLabel.fontSizeMax=15;
             totalLabel.enableWordWrapping=false;
             pageLabel=ui.Text(p,"",688,595,209,26,14,White,TextAlignmentOptions.MidlineRight);
             for(int i=0;i<bindPocket.Length;i++) bindPocket[i]=BuildPocket(ui,i);
+        }
+
+        private static readonly string[] AlbumTipKeys=
+        {
+            "AlbumWindow.bannerTip1",
+            "AlbumWindow.bannerTip2",
+            "AlbumWindow.bannerTip3",
+            "AlbumWindow.bannerTip4",
+        };
+
+        private sealed class AlbumTipBanner : MonoBehaviour
+        {
+            private const float HoldSeconds=4.0f;
+            private const float FadeHalf=0.16f;
+            private const float SlidePx=5.0f;
+            private TextMeshProUGUI label;
+            private string[] keys;
+            private Color baseColor;
+            private Vector2 basePos;
+            private int index;
+            private float elapsed;
+            private bool switched;
+
+            internal void Init(TextMeshProUGUI target,string[] tipKeys)
+            {
+                label=target;
+                keys=tipKeys;
+                baseColor=target.color;
+                basePos=target.rectTransform.anchoredPosition;
+                index=0;
+                elapsed=0f;
+                switched=false;
+                ApplyCurrentText();
+            }
+
+            private void OnEnable()
+            {
+                if(label==null || keys==null || keys.Length==0) return;
+                elapsed=0f;
+                switched=false;
+                ApplyCurrentText();
+                label.color=baseColor;
+                label.rectTransform.anchoredPosition=basePos;
+            }
+
+            private void ApplyCurrentText()
+            {
+                if(label==null || keys==null || keys.Length==0) return;
+                label.text=L.Ui(keys[index%keys.Length]);
+            }
+
+            private void Update()
+            {
+                if(label==null || keys==null || keys.Length<=1) return;
+                float dt=Time.unscaledDeltaTime;
+                if(dt<=0f) return;
+                elapsed+=dt;
+                float cycle=HoldSeconds+FadeHalf*2f;
+                if(elapsed>=cycle)
+                {
+                    elapsed%=cycle;
+                    switched=false;
+                    label.color=baseColor;
+                    label.rectTransform.anchoredPosition=basePos;
+                    return;
+                }
+                if(elapsed<HoldSeconds)
+                {
+                    if(label.color.a<baseColor.a-.001f)
+                    {
+                        label.color=baseColor;
+                        label.rectTransform.anchoredPosition=basePos;
+                    }
+                    return;
+                }
+                float trans=elapsed-HoldSeconds;
+                if(trans<FadeHalf)
+                {
+                    float t=trans/FadeHalf;
+                    float smooth=t*t*(3f-2f*t);
+                    var c=baseColor;
+                    c.a=baseColor.a*(1f-smooth);
+                    label.color=c;
+                    label.rectTransform.anchoredPosition=basePos+new Vector2(0f,SlidePx*smooth);
+                }
+                else
+                {
+                    if(!switched)
+                    {
+                        switched=true;
+                        index=(index+1)%keys.Length;
+                        ApplyCurrentText();
+                    }
+                    float t=Mathf.Clamp01((trans-FadeHalf)/FadeHalf);
+                    float smooth=t*t*(3f-2f*t);
+                    var c=baseColor;
+                    c.a=baseColor.a*smooth;
+                    label.color=c;
+                    label.rectTransform.anchoredPosition=basePos+new Vector2(0f,-SlidePx*(1f-smooth));
+                }
+            }
         }
 
         private Action<Album.Row> BuildPocket(CardUI ui,int index)
@@ -325,36 +543,68 @@ namespace DeepSpaceTCG
             var face=rect.gameObject.AddComponent<Image>();
             face.preserveAspect=true;
             var missing=ui.Text(rect,"",6,16,w-12,h-32,13,Muted,TextAlignmentOptions.Center);
-            var mask=Node(rect,0,0,w,h);
-            mask.gameObject.AddComponent<RectMask2D>();
-            var glint=Box(mask,-w*.6f,-h*.15f,w*.16f,h*1.3f,Color.clear);
-            glint.rectTransform.localEulerAngles=new Vector3(0,0,-17);
             var fx=rect.gameObject.AddComponent<CardZoomFx>();
             fx.Aura=aura;
-            fx.Glint=glint;
             fx.CardWidth=w;
             fx.CardHeight=h;
             Box(rect,2,1,w-4,1,new Color(1,1,1,.17f));
             Box(rect,1,1,1,h-2,new Color(1,1,1,.09f));
             Box(rect,w-44,h-22,42,20,new Color(.04f,.07f,.12f,.78f));
             var count=ui.Text(rect,"",w-44,h-22,40,20,12,White,TextAlignmentOptions.MidlineRight,true);
+            var lockBtn=Box(rect,4,4,18,18,new Color(.04f,.07f,.12f,.42f));
+            var lockCg=lockBtn.gameObject.AddComponent<CanvasGroup>();
+            lockCg.alpha=0f;
+            var lockShackleTop=Box(lockBtn.transform,5,2,8,2,White);
+            var lockShackleL=Box(lockBtn.transform,5,4,2,4,White);
+            var lockShackleR=Box(lockBtn.transform,11,4,2,4,White);
+            var lockBody=Box(lockBtn.transform,3,8,12,8,White);
+            lockShackleTop.raycastTarget=lockShackleL.raycastTarget=lockShackleR.raycastTarget=lockBody.raycastTarget=false;
+            var lockTip=lockBtn.gameObject.AddComponent<CustomUITooltipTrigger>();
+            var lockHover=rect.gameObject.AddComponent<PocketLockHover>();
+            lockHover.Group=lockCg;
+            string currentCardId=null;
+            void RefreshLockVisual()
+            {
+                bool locked=album.IsLocked(currentCardId);
+                lockBtn.color=locked ? new Color(.06f,.08f,.12f,.62f) : new Color(.06f,.08f,.12f,.42f);
+                var col=locked ? new Color(1f,.84f,.42f,1f) : new Color(1f,1f,1f,1f);
+                lockShackleTop.color=lockShackleL.color=lockShackleR.color=lockBody.color=col;
+                lockShackleR.rectTransform.sizeDelta=new Vector2(2, locked ? 4 : 2);
+                lockHover.TargetHoverAlpha=locked ? 0.96f : 0.62f;
+                lockTip.tooltipText=L.Ui("AlbumWindow.lockTip");
+            }
+            Click(lockBtn,()=>{
+                if(string.IsNullOrEmpty(currentCardId)) return;
+                album.ToggleLock(currentCardId);
+                SaveAlbumState();
+                RefreshLockVisual();
+                RefreshCommissionUI();
+            });
             var tt=rect.gameObject.AddComponent<CustomUITooltipTrigger>();
             var drag=rect.gameObject.AddComponent<BinderCardDragHandler>();
+            drag.SourceAlbum=album;
             drag.OnExtractOne=ExtractOneFromBinder;
             drag.OnClickZoom=ShowCardZoom;
+            int language=-1;
             Album.Row last=null;
+            bool lastLocked=false;
             return row=>{
                 root.gameObject.SetActive(row!=null);
                 if(row==null) return;
                 drag.BinderRect=activeAlbumUI.Window.Rect;
-                if(last==row) return;
+                bool isLocked=album.IsLocked(row.Card.Id);
+                if(last==row && language==LocalizationManager.Revision && lastLocked==isLocked) return;
+                language=LocalizationManager.Revision;
+                lastLocked=isLocked;
+                currentCardId=row.Card.Id;
+                RefreshLockVisual();
                 face.sprite=art.FaceSprite(row.Card);
                 face.color=face.sprite!=null?White:Ink;
-                missing.text=face.sprite!=null?"":row.Card.Name;
+                missing.text=face.sprite!=null?"":row.Card.DisplayName;
                 fx.Rank=CardPool.Rank(row.Card);
-                glint.color=aura.color=Color.clear;
+                aura.color=Color.clear;
+                PtcgFoil.Bind(face,face.sprite!=null?fx.Rank:-1,cardId:row.Card?.Id);
                 fx.enabled=fx.Rank>=2;
-                mask.gameObject.SetActive(fx.enabled);
                 aura.gameObject.SetActive(fx.enabled);
                 count.text="×"+row.Count;
                 tt.tooltipText=row.TooltipText();
@@ -369,8 +619,30 @@ namespace DeepSpaceTCG
         {
             if (card == null || CustomUIManager.Instance == null) return;
             ClosePreview();
-            zoomOverlay = CardUI.CreateOverlay(art, "TCG_ZoomOverlay", 520, 740, 880, 0.72f, () => zoomOverlay = null, ClosePreview);
+            var albumRect = activeAlbumUI?.Window?.Rect;
+            var albumCanvas = albumRect != null ? CardUI.EffectiveCanvas(albumRect) : null;
+            var albumRoot = albumCanvas != null ? albumCanvas.rootCanvas : null;
+            Transform hostLayer = albumRoot != null ? albumRoot.transform : null;
+            int zoomOrder = albumCanvas != null ? Mathf.Max(880, albumCanvas.sortingOrder + 80) : 880;
+            zoomOverlay = CardUI.CreateOverlay(art, "TCG_ZoomOverlay", 520, 740, zoomOrder, 0.72f, () => zoomOverlay = null, ClosePreview, hostLayer);
             if (zoomOverlay == null) return;
+            zoomOverlay.OverlayRoot.transform.SetAsLastSibling();
+            var zoomCanvas = zoomOverlay.OverlayRoot.GetComponent<Canvas>();
+            if (zoomCanvas != null && albumCanvas != null)
+            {
+                zoomCanvas.sortingLayerID = albumCanvas.sortingLayerID;
+                zoomCanvas.sortingOrder = Mathf.Max(zoomCanvas.sortingOrder, albumCanvas.sortingOrder + 80);
+            }
+            if (zoomCanvas != null)
+            {
+                var zr = zoomCanvas.rootCanvas;
+                var zCam = zr != null ? zr.worldCamera : null;
+                Debug.Log($"[DeepSpaceTCG/Zoom] card={card.Id} screen={Screen.width}x{Screen.height} " +
+                    $"zoomRoot={(zr != null ? zr.name : "null")} mode={(zr != null ? zr.renderMode.ToString() : "null")} " +
+                    $"cam={(zCam != null ? zCam.name + "(d=" + zCam.depth + ")" : "null")} " +
+                    $"layer={zoomCanvas.sortingLayerID} order={zoomCanvas.sortingOrder} " +
+                    $"albumCanvas={(albumCanvas != null ? albumCanvas.name + "(L=" + albumCanvas.sortingLayerID + ",O=" + albumCanvas.sortingOrder + ")" : "null")}");
+            }
             var rootRt = (RectTransform)zoomOverlay.OverlayRoot.transform;
             Canvas.ForceUpdateCanvases();
             float screenH = rootRt.rect.height > 100f ? rootRt.rect.height : Screen.height;
@@ -385,7 +657,9 @@ namespace DeepSpaceTCG
             RawImage aura = null;
             if (rank >= 2)
             {
-                aura = Node(p, -targetW * 0.18f, -targetH * 0.14f, targetW * 1.36f, targetH * 1.28f).gameObject.AddComponent<RawImage>();
+                float padX = rank == 7 ? 0.06f : 0.18f;
+                float padY = rank == 7 ? 0.05f : 0.14f;
+                aura = Node(p, -targetW * padX, -targetH * padY, targetW * (1f + 2f * padX), targetH * (1f + 2f * padY)).gameObject.AddComponent<RawImage>();
                 aura.texture = art.Glow();
                 aura.raycastTarget = false;
                 aura.color = Color.clear;
@@ -398,23 +672,18 @@ namespace DeepSpaceTCG
                 var raw = cardRect.gameObject.AddComponent<RawImage>();
                 raw.texture = picture;
                 raw.raycastTarget = true;
+                PtcgFoil.Bind(raw,rank,preview:true,cardId:card.Id);
             }
             else
             {
                 var fallback = cardRect.gameObject.AddComponent<Image>();
                 fallback.color = Ink;
                 fallback.raycastTarget = true;
-                zoomOverlay.Text(cardRect, card.Name, 16, 20, targetW - 32, targetH - 40, 22, White, TextAlignmentOptions.Center, true);
+                zoomOverlay.Text(cardRect, card.DisplayName, 16, 20, targetW - 32, targetH - 40, 22, White, TextAlignmentOptions.Center, true);
             }
-
-            var mask = Node(cardRect, 0, 0, targetW, targetH);
-            mask.gameObject.AddComponent<RectMask2D>();
-            var glint = Box(mask, -targetW * 0.6f, -targetH * 0.15f, targetW * 0.14f, targetH * 1.3f, Color.clear);
-            glint.rectTransform.localEulerAngles = new Vector3(0, 0, -17);
 
             var fx = cardRect.gameObject.AddComponent<CardZoomFx>();
             fx.Aura = aura;
-            fx.Glint = glint;
             fx.CardWidth = targetW;
             fx.CardHeight = targetH;
             fx.Rank = rank;
@@ -423,10 +692,35 @@ namespace DeepSpaceTCG
         }
     }
 
+    internal sealed class PocketLockHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public CanvasGroup Group;
+        public float TargetHoverAlpha = 0.62f;
+        private bool hovered;
+
+        public void OnPointerEnter(PointerEventData eventData) => hovered = true;
+        public void OnPointerExit(PointerEventData eventData) => hovered = false;
+
+        private void OnDisable()
+        {
+            hovered = false;
+            if (Group != null) Group.alpha = 0f;
+        }
+
+        private void Update()
+        {
+            if (Group == null) return;
+            float target = hovered ? TargetHoverAlpha : 0f;
+            if (Mathf.Abs(Group.alpha - target) > 0.004f)
+                Group.alpha = Mathf.MoveTowards(Group.alpha, target, Time.unscaledDeltaTime * 7f);
+            else
+                Group.alpha = target;
+        }
+    }
+
     internal sealed class CardZoomFx : MonoBehaviour
     {
         public RawImage Aura;
-        public Image Glint;
         public float CardWidth, CardHeight;
         public int Rank;
         public Action OnEscape;
@@ -436,7 +730,6 @@ namespace DeepSpaceTCG
             RGB(0x38f2e6), RGB(0xff972b), White, RGB(0xffd324)
         };
         RawImage[] sparks,halo;
-        RawImage wash;
 
         public void Illuminate(Texture2D glow)
         {
@@ -449,7 +742,7 @@ namespace DeepSpaceTCG
                 light.color=Color.clear;
                 return light;
             }
-            int count=new[]{0,0,9,14,19,32,36,68}[Rank];
+            int count=new[]{0,0,9,14,19,32,36,24}[Rank];
             sparks=new RawImage[count];
             for(int i=0;i<count;i++)
             {
@@ -462,19 +755,18 @@ namespace DeepSpaceTCG
                 }
             }
             // Overlapping radial light lobes behind the card leave the text untouched.
-            halo=new RawImage[Rank==7?36:18];
+            // UR uses a tight, restrained etched-gold rim instead of a heavy outer fog.
+            halo=new RawImage[18];
+            float lobeW = Rank == 7 ? CardWidth * .20f : CardWidth * .53f;
+            float lobeH = Rank == 7 ? CardHeight * .14f : CardHeight * .35f;
+            float lobeR = Rank == 7 ? .50f : .55f;
             for(int i=0;i<halo.Length;i++)
             {
                 float a=i*2*Mathf.PI/halo.Length;
-                var glowPoint=halo[i]=Soft(transform.parent,CardWidth*.53f,CardHeight*.35f);
+                var glowPoint=halo[i]=Soft(transform.parent,lobeW,lobeH);
                 glowPoint.transform.SetSiblingIndex(transform.GetSiblingIndex());
-                glowPoint.rectTransform.anchoredPosition=new Vector2(CardWidth*(.5f+.55f*Mathf.Cos(a)),
-                    CardHeight*(-.5f+.55f*Mathf.Sin(a)));
-            }
-            if(Rank==7)
-            {
-                wash=Soft(transform,CardWidth,CardHeight);
-                wash.rectTransform.anchoredPosition=new Vector2(CardWidth*.5f,-CardHeight*.5f);
+                glowPoint.rectTransform.anchoredPosition=new Vector2(CardWidth*(.5f+lobeR*Mathf.Cos(a)),
+                    CardHeight*(-.5f+lobeR*Mathf.Sin(a)));
             }
         }
 
@@ -485,10 +777,9 @@ namespace DeepSpaceTCG
             {
                 float phase=i/(float)halo.Length;
                 var c=Rank==6?Color.HSVToRGB(Mathf.Repeat(phase+age*.17f,1),.85f,1):hue;
-                c.a=(Rank==2?.10f:Rank==7?.27f:.20f)*(.4f+.6f*breath);
+                c.a=(Rank==2?.10f:Rank==7?.085f:.20f)*(.4f+.6f*breath);
                 halo[i].color=c;
             }
-            if(wash!=null) wash.color=new Color(1,.92f,.48f,.065f*breath);
             float scale=CardHeight/760;
             for(int i=0;i<sparks.Length;i++)
             {
@@ -527,11 +818,12 @@ namespace DeepSpaceTCG
                 }
                 if(Rank==7)
                 {
-                    c=Color.Lerp(hue,White,flick*.77f);
+                    c=Color.Lerp(hue,White,flick*.55f);
                     angle=seed*50+age*(45+i%11);
-                    if(i%3==0) {w*=.3f+flick;h*=1.85f;}
-                    else w=h=scale*(3+i%6);
-                    if(i%4==0) { x=t; y=(i%8==0?.01f:.99f)+.07f*Mathf.Sin(seed+age); }
+                    if(i%3==0) {w*=.3f+flick;h*=1.65f;}
+                    else w=h=scale*(3+i%5);
+                    if(i%4==0) { x=t; y=(i%8==0?.01f:.99f)+.05f*Mathf.Sin(seed+age); }
+                    alpha*=.55f;
                 }
                 c.a=alpha;
                 var pt=sparks[i];
@@ -549,7 +841,7 @@ namespace DeepSpaceTCG
                 OnEscape?.Invoke();
                 return;
             }
-            if (Rank < 2 || Glint == null) return;
+            if (Rank < 2) return;
             age += Time.unscaledDeltaTime;
             int idx = Math.Max(0, Math.Min(Lights.Length - 1, Rank));
             Color c = idx == 6 ? Color.HSVToRGB((age * 0.35f) % 1f, 0.72f, 1f) : Lights[idx];
@@ -557,13 +849,12 @@ namespace DeepSpaceTCG
             if (Aura != null)
             {
                 var a = c;
-                a.a = 0.22f + 0.12f * Mathf.Sin(4f * age);
+                a.a = Rank == 7
+                    ? 0.07f + 0.04f * Mathf.Sin(4f * age)
+                    : 0.22f + 0.12f * Mathf.Sin(4f * age);
                 Aura.color = a;
             }
-            c.a = (idx==5 || idx==6 ? .15f : idx==7 ? .10f : .04f)*(sparks==null?.50f:1);
-            Glint.color = c;
-            float span = CardWidth * 2.2f;
-            Glint.rectTransform.anchoredPosition = new Vector2(-CardWidth * 0.55f + span * ((age * (idx==7?.22f:.38f)) % 1f), -CardHeight * 0.5f);
+
         }
     }
 }
