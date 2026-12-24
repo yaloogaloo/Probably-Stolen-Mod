@@ -103,6 +103,11 @@ namespace DeepSpaceYGO
 
             // Native cell = 16px @ ppu=100. 4x supersample => 2x3 = 128x192 @ ppu*4, 4x3 = 256x192 @ ppu*4.
             float hiPpu = basePpu * 4f;
+            // The mod loader assigns 100 PPU regardless of the PNG resolution.
+            if (mod.Sprites.TryGetValue("lucky_card", out var lucky) && lucky != null &&
+                lucky.rect.width == 192 && lucky.rect.height == 128 && lucky.pixelsPerUnit != hiPpu)
+                mod.Sprites["lucky_card"] = Sprite.Create(lucky.texture, lucky.rect,
+                    new Vector2(.5f,.5f), hiPpu, 0, SpriteMeshType.FullRect);
             // Fit the existing 80x64 artwork into a native 3x2 slot at 16 pixels/cell.
             var wallSprite=BuildPaddedSprite(art.DeckCase(),48,32,basePpu,padX:0,padY:0);
             if(wallSprite!=null)
@@ -154,17 +159,18 @@ namespace DeepSpaceYGO
             if (card == null || ModLoader.Mods == null) return "card_C";
             try
             {
-                string key = "card_art_" + card.Id;
+                string key = "card_art_" + Album.PrintKey(card);
                 var mod = ModLoader.Mods.Find(m => m.Manifest.ID == id);
                 if (mod == null) return "card_C";
                 if (mod.Sprites.ContainsKey(key)) return key;
                 var tex = art.Picture(card, readable: true);
                 if (tex == null) return "card_C";
+                var shown = YgoFoilFx.BakePrint(tex, CardPool.Rank(card), (int)card.Print) ?? tex;
                 float ppu = 100f;
                 if (mod.Sprites.TryGetValue("booster", out var baseSp) && baseSp != null) ppu = baseSp.pixelsPerUnit;
                 // If booster was already replaced at hiPpu (400), reuse directly; otherwise 4x
                 float cardPpu = ppu >= 250f ? ppu : ppu * 4f;
-                var sp = BuildPaddedSprite(tex, 128, 192, cardPpu);
+                var sp = BuildPaddedSprite(shown, 128, 192, cardPpu);
                 if (sp != null) { mod.Sprites[key] = sp; return key; }
             }
             catch (Exception) { }

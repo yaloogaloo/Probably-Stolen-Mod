@@ -39,6 +39,35 @@ namespace DeepSpaceTCG
             BinderCardDragHandler.DragSource != null ||
             PointerOnBinder(Input.mousePosition);
 
+        [HarmonyPatch(typeof(ItemMouseDragHandler), "EndDrag")]
+        private static class BinderDragOpenGuard
+        {
+            private static void Prefix(bool ___isDragging, out bool __state) => __state = ___isDragging;
+
+            private static void Postfix(bool __state)
+            {
+                if (__state && Active != null) Active.binderDragFrame = Time.frameCount;
+            }
+        }
+
+        [HarmonyPatch(typeof(ItemDefaultActivateHandler), "OnEventPress")]
+        private static class OpeningActivateGuard
+        {
+            private static bool Prefix() => Active == null || !Active.OpeningPointerLocked;
+        }
+
+        [HarmonyPatch(typeof(ItemMouseDoubleClickHandler), "OnEventPress")]
+        private static class OpeningDoubleClickPressGuard
+        {
+            private static bool Prefix() => Active == null || !Active.OpeningPointerLocked;
+        }
+
+        [HarmonyPatch(typeof(ItemMouseDoubleClickHandler), "OnEventRelease")]
+        private static class OpeningDoubleClickReleaseGuard
+        {
+            private static bool Prefix() => Active == null || !Active.OpeningPointerLocked;
+        }
+
         [HarmonyPatch(typeof(ItemMouseDragHandler),"OnEventPress")]
         private static class BinderPickupGuard
         {

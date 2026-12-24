@@ -21,8 +21,97 @@ namespace DeepSpaceYGO
         }
 
         private TearShow playing;
+        internal int openingPointerUntil = -1;
+        internal bool openingAwaitLeftRelease;
+        internal int openingSerial;
+        internal int openingClaimed;
+        internal int binderDragFrame = -1;
+
+        internal static bool DragBlocksOpen(bool dragging, int frame, int dragFrame) =>
+            dragging || frame <= dragFrame;
+
+        internal bool BinderDragBlocksOpen() =>
+            DragBlocksOpen(ItemMouseDragHandler.current?.IsDraggingItem == true,
+                UnityEngine.Time.frameCount, binderDragFrame);
         // Pixel inventory raycasts bypass Unity's UI blocker.
-        private static bool AllowTooltip => Active?.playing == null || Active.playing.Closed;
+        private static bool AllowTooltip => Active == null || !Active.OpeningShowActive;
+
+        internal bool OpeningShowActive => playing != null && !playing.Closed;
+
+        // CloseOverlay destroys the tray before Dispose, so the lock cannot depend on ResultVisible.
+        // Hold the close frame and the next frame: Button.onClick is pointer-up, and InputActionManager
+        // can still see the same Mouse0 after the overlay is gone.
+        // After a result-button click, keep blocking world Mouse0 until that same gesture ends.
+        internal bool OpeningPointerLocked =>
+            PointerLockActive(OpeningShowActive, openingPointerUntil, Time.frameCount) ||
+            openingAwaitLeftRelease;
+
+        internal static bool PointerLockActive(bool showActive, int untilFrame, int frame) =>
+            showActive || frame <= untilFrame;
+
+        internal static bool AllowOpeningSelectPress(bool locked, bool secondaryPressed) =>
+            !locked || secondaryPressed;
+
+        internal static bool OpeningLeftGestureLive(bool mouse0Held, bool mouse0Up, bool mouse0Pressed, bool mouse0Released) =>
+            mouse0Held || mouse0Up || mouse0Pressed || mouse0Released;
+
+        internal static bool KeepOpeningLeftReleaseGuard(bool armed, bool mouse0Held, bool mouse0Up) =>
+            armed && OpeningLeftGestureLive(mouse0Held, mouse0Up, false, false);
+
+        internal static bool KeepOpeningLeftReleaseGuard(
+            bool armed, bool mouse0Held, bool mouse0Up, bool mouse0Pressed, bool mouse0Released) =>
+            armed && OpeningLeftGestureLive(mouse0Held, mouse0Up, mouse0Pressed, mouse0Released);
+
+        internal void HoldOpeningPointer(int extraFrames = 1)
+        {
+            int until = Time.frameCount + extraFrames;
+            if (until > openingPointerUntil) openingPointerUntil = until;
+        }
+
+        internal void ArmOpeningLeftReleaseGuard() => openingAwaitLeftRelease = true;
+
+        internal void ConsumeOpeningLeftGesture(ISet<KeyCode> pressed, ISet<KeyCode> released)
+        {
+            if (!openingAwaitLeftRelease) return;
+            bool pressed0 = pressed != null && pressed.Contains(KeyCode.Mouse0);
+            bool released0 = released != null && released.Contains(KeyCode.Mouse0);
+            openingAwaitLeftRelease = KeepOpeningLeftReleaseGuard(
+                true, Input.GetMouseButton(0), Input.GetMouseButtonUp(0), pressed0, released0);
+        }
+
+        internal void LogOpeningInput(string action, string button)
+        {
+            bool albumOpen = opened != null;
+            log?.Log($"opening-input session={openingSerial} frame={Time.frameCount} button={button} action={action} show={OpeningShowActive} lock={OpeningPointerLocked} awaitLeft={openingAwaitLeftRelease} album={albumOpen}");
+        }
+
+        internal int BeginOpeningSession() => ++openingSerial;
+
+        internal bool ClaimOpeningSession(int session)
+        {
+            if (session <= 0 || session == openingClaimed) return false;
+            openingClaimed = session;
+            return true;
+        }
+
+        internal static void BlockResultLeftClick(ISet<KeyCode> pressed, ISet<KeyCode> released)
+        {
+            pressed?.Remove(KeyCode.Mouse0);
+            released?.Remove(KeyCode.Mouse0);
+        }
+
+        // Native inventory reads its own key sets independently of Unity UI raycasts.
+        [HarmonyPatch(typeof(InputActionManager), "UpdateKeys")]
+        private static class ResultPointerGate
+        {
+            private static void Postfix(ISet<KeyCode> ___tempKeysPressed, ISet<KeyCode> ___tempKeysReleased)
+            {
+                if (Active == null) return;
+                Active.ConsumeOpeningLeftGesture(___tempKeysPressed, ___tempKeysReleased);
+                if (!Active.OpeningPointerLocked) return;
+                BlockResultLeftClick(___tempKeysPressed, ___tempKeysReleased);
+            }
+        }
 
         [HarmonyPatch]
         private static class OpeningTooltipGate
@@ -40,7 +129,9 @@ namespace DeepSpaceYGO
 
         private void TickPresentation()
         {
-            if (playing == null) { LoadNextPocket(); return; }
+            // Album faces use their own queue. Pack opening must not freeze pocket art.
+            LoadNextPocket();
+            if (playing == null) return;
             if (playing.Closed) { playing.Dispose(); playing = null; return; }
             playing.Tick(Time.unscaledDeltaTime);
         }

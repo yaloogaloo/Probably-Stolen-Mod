@@ -1,0 +1,24 @@
+---
+description: Mandatory Asset First rule for all art, VFX, textures, particles, and visual materials
+alwaysApply: true
+---
+
+# ASSET FIRST
+
+Art, VFX, textures, particles, lighting, portraits, icons, scenes, UI decoration, and animation must use existing mature assets first.
+
+Before writing visual implementation code:
+
+1. Check in-repo art assets.
+2. Check original-game assets that can be reused legally.
+3. Search free, open-source, and legally licensed third-party assets.
+4. Search mature open-source VFX projects and their bundled art.
+5. Download candidates with real visual value.
+6. Inspect the real look of those candidates.
+7. Adapt and integrate the closest mature asset.
+
+Do not default to math noise, Voronoi, Perlin, hash shards, or code-drawn core textures. Shader work should sample, mask, blend, animate, and drive existing art.
+
+If no suitable asset is found, report the search, the visual gap, and acquisition options, then wait. Do not lift this rule unless the current task explicitly allows algorithm generation.
+
+Visual acceptance requires a real preview. Compile success is not art acceptance.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 
 namespace DeepSpaceYGO
@@ -10,18 +11,19 @@ namespace DeepSpaceYGO
 
         internal static bool CardVisit(StoreClient c) =>
             c?.identifier?.StartsWith("deep_space_ygo.visit.",StringComparison.Ordinal)==true ||
-            c?.identifier?.StartsWith("deep_space_ygo.showcase.",StringComparison.Ordinal)==true;
+            c?.identifier?.StartsWith("deep_space_ygo.showcase.",StringComparison.Ordinal)==true ||
+            c?.identifier==KaibaId;
 
         // Keep all vanilla story nodes in their original relative order.
         internal static void ProtectRent(List<StoreClient> queue,bool rentClosed)
         {
-            if(rentClosed) { queue.RemoveAll(c=>CardVisit(c) || c?.identifier==MentorId); return; }
+            if(rentClosed) { queue.RemoveAll(c=>CardVisit(c) || c?.identifier==MentorId || c?.identifier==KaibaId); return; }
             int rent=queue.FindIndex(c=>c?.identifier=="landlord");
             if(rent<0) return;
             for(int i=rent+1;i<queue.Count;i++)
             {
                 var visitor=queue[i];
-                if(!CardVisit(visitor) && visitor?.identifier!=MentorId) continue;
+                if(!CardVisit(visitor) && visitor?.identifier!=MentorId && visitor?.identifier!=KaibaId) continue;
                 queue.RemoveAt(i);
                 queue.Insert(rent++,visitor);
             }
@@ -36,7 +38,7 @@ namespace DeepSpaceYGO
         }
 
         internal static bool HasCardGuest(List<StoreClient> queue) =>
-            queue.Exists(c=>CardVisit(c) && c.identifier!="deep_space_ygo.visit.Merchant" && c.identifier!="deep_space_ygo.visit.Duelist");
+            queue.Exists(c=>CardVisit(c) && c.identifier!="deep_space_ygo.visit.Merchant");
 
         private void Schedule(StoreClientManager manager)
         {
@@ -46,6 +48,7 @@ namespace DeepSpaceYGO
             var queue=manager.GetClientStack();
             bool closed=RentClosed(queue);
             ProtectRent(queue,closed);
+            RestoreProfiles(queue);
             if(!plan.queued)
             {
                 // Repeated showcase predictions can create several buyers before VeryLate.
@@ -69,19 +72,15 @@ namespace DeepSpaceYGO
                     {
                         if(queue.Exists(c=>c?.identifier=="deep_space_ygo.visit.Merchant")) continue;
                     }
-                    else if(visit.role==Role.Duelist)
-                    {
-                        if(queue.Exists(c=>c?.identifier=="deep_space_ygo.visit.Duelist")) continue;
-                    }
                     else
                     {
-                        if(guest || visit.role==Role.Collector) continue;
-                        if(!visit.Seller && plan.upperRoll && queue.Exists(IsUpperVisitor))
-                            visit=Visit.Create(Role.Collector,pool,random);
+                        if(guest) continue;
+                        if(!visit.Seller && visit.role!=Role.Kaiba && plan.upperRoll && queue.Exists(IsUpperVisitor))
+                            visit=Visit.Create(Role.Collector,pool,random,archetypes);
                     }
                     if(!Queue(manager,visit,false)) continue;
                     admitted.Add(visit);
-                    if(visit.role!=Role.Merchant && visit.role!=Role.Duelist) guest=true;
+                    if(visit.role!=Role.Merchant) guest=true;
                 }
                 plan.visits=admitted.ToArray();
                 plan.queued=true;
@@ -90,12 +89,77 @@ namespace DeepSpaceYGO
             ArrangeIntro(manager);
         }
 
-        internal static bool IsUpperVisitor(StoreClient c) => c!=null && c.clientFaction=="FACTION_UPPER_LEVEL" &&
+        internal const string UpperFaction = "FACTION_UPPER_LEVEL";
+
+        internal static bool IsUpperVisitor(StoreClient c) => c!=null && c.clientFaction==UpperFaction &&
             (c.identifier=="upperLowerVisitor" || c.identifier=="upperLowerVisitorLuxury");
+
+        internal static bool IsUpperAreaNpc(StoreClient c) =>
+            c!=null && c.clientFaction==UpperFaction &&
+            (IsUpperVisitor(c) || c.identifier==KaibaId ||
+             c.identifier=="deep_space_ygo.visit.Collector" ||
+             c.identifier=="deep_space_ygo.showcase.Collector" ||
+             c.identifier==ShowcaseCollectorId);
+
+        internal static bool HasKaiba(List<StoreClient> queue) =>
+            queue!=null && queue.Exists(c=>c?.identifier==KaibaId);
+
+        internal static StoreClient CreateUpperKaibaTemplate() => StoreClientList.CreateUpperLowerVisitorLuxury();
+
+        private void RestoreProfiles(List<StoreClient> queue)
+        {
+            if (queue == null) return;
+            foreach (var client in queue)
+            {
+                if (client == null || !CardVisit(client)) continue;
+                if (profiles.TryGetValue(client, out var existing))
+                {
+                    ApplyYumaIdentity(client, existing, true);
+                    ApplyYugiIdentity(client, existing, true);
+                    continue;
+                }
+                if (league?.agenda?.visits == null)
+                {
+                    ApplyYumaIdentity(client, null, false);
+                    ApplyYugiIdentity(client, null, false);
+                    continue;
+                }
+                Visit match = null;
+                if (client.identifier == KaibaId)
+                    match = league.agenda.visits.FirstOrDefault(v => v?.role == Role.Kaiba);
+                else if (client.identifier.StartsWith(id + ".visit.", StringComparison.Ordinal) ||
+                         client.identifier.StartsWith(id + ".showcase.", StringComparison.Ordinal))
+                {
+                    string roleName = client.identifier.Substring(client.identifier.LastIndexOf('.') + 1);
+                    if (Enum.TryParse(roleName, out Role role))
+                    {
+                        if (role == Role.Fighter || role == Role.Specialist) role = Role.Fan;
+                        match = league.agenda.visits.FirstOrDefault(v => v?.role == role);
+                    }
+                }
+                if (match != null)
+                {
+                    profiles[client] = match;
+                    ApplyYumaIdentity(client, match, true);
+                    ApplyYugiIdentity(client, match, true);
+                }
+                else
+                {
+                    ApplyYumaIdentity(client, null, false);
+                    ApplyYugiIdentity(client, null, false);
+                }
+            }
+        }
+
+        internal string SeriesLabel(string seriesId)
+        {
+            string label = archetypes?.SeriesLabel(seriesId);
+            return string.IsNullOrEmpty(label) ? (seriesId ?? "") : label;
+        }
 
         private void ForceVisit(Role role)
         {
-            var visit = Visit.Create(role, pool, random);
+            var visit = Visit.Create(role, pool, random, archetypes);
             bool added = Queue(PlayerStore.Instance.storeClientManager, visit, true);
             Report(added ? visit.Name + "已排在下一位，当前交易不会中断。" : "原版队列未接收该访客。");
         }
@@ -107,17 +171,21 @@ namespace DeepSpaceYGO
         {
             var queue=manager.GetClientStack();
             if(RentClosed(queue)) return false;
+            if(visit.role==Role.Kaiba && HasKaiba(queue)) return false;
             var client = visit.role switch
             {
                 Role.Merchant => MerchantTemplate(),
                 Role.Duelist => StoreClientListSupplier.CreateScavMaterialSeller(),
                 Role.Collector => StoreClientList.CreateUpperLowerVisitorLuxury(),
                 Role.Bankrupt => StoreClientList.CreateScavGeneral(),
+                Role.Kaiba => MakeKaiba(visit),
                 _ => StoreClientList.CreateSpacerClientFood()
             };
-            client.identifier = id + ".visit." + visit.role;
+            client.identifier = visit.role == Role.Kaiba ? KaibaId : id + ".visit." + visit.role;
             client.AddTag(client.identifier);
             client.displayName = visit.DisplayName(client.displayName);
+            if (visit.role == Role.Kaiba || visit.role == Role.Collector)
+                client.clientFaction = UpperFaction;
             ModHelper.SetClientSource(client, id);
             if (visit.role == Role.Bankrupt)
             {
@@ -207,15 +275,19 @@ namespace DeepSpaceYGO
                     }
                 });
             }
+            else if (visit.role == Role.Kaiba)
+            {
+                ConfigureKaiba(client, visit);
+            }
             else
             {
-                if(visit.role==Role.Fan && pool.Find(visit.favorite) is Card old)
-                    visit.favorite=Visit.Family(old.Name);
                 ConfigureBuyer(client, visit);
                 client.mainDialogue = new Dialogue().SetText(client.displayName,
-                    dialogues.FormatBuyer(visit.budget, visit.role, visit.favorite)).SetEndAction(() => { });
+                    dialogues.FormatBuyer(visit.budget, visit.role, SeriesLabel(visit.favorite))).SetEndAction(() => { });
             }
             profiles[client] = visit;
+            ApplyYumaIdentity(client, visit, false);
+            ApplyYugiIdentity(client, visit, false);
             if (next) manager.AddNextClient(client);
             else manager.AddClient(client);
             if(queue.Contains(client))
@@ -233,8 +305,8 @@ namespace DeepSpaceYGO
 
         internal StoreClient CreateShowcaseBuyer(bool collector)
         {
-            Role role = collector ? Role.Collector : (random.Next(2) == 0 ? Role.Fighter : Role.Fan);
-            var visit = Visit.Create(role, pool, random);
+            Role role = collector ? Role.Collector : Role.Fan;
+            var visit = Visit.Create(role, pool, random, archetypes);
             var client = collector
                 ? StoreClientList.CreateUpperLowerVisitorLuxury()
                 : StoreClientList.CreateSpacerClientFood();
@@ -242,11 +314,9 @@ namespace DeepSpaceYGO
             client.AddTag(client.identifier);
             client.displayName = visit.DisplayName(client.displayName);
             ModHelper.SetClientSource(client, id);
-            if (visit.role == Role.Fan && pool.Find(visit.favorite) is Card old)
-                visit.favorite = Visit.Family(old.Name);
             ConfigureBuyer(client, visit);
             client.mainDialogue = new Dialogue().SetText(client.displayName,
-                dialogues.FormatBuyer(visit.budget, visit.role, visit.favorite)).SetEndAction(() => { });
+                dialogues.FormatBuyer(visit.budget, visit.role, SeriesLabel(visit.favorite))).SetEndAction(() => { });
             profiles[client] = visit;
             return client;
         }
@@ -288,9 +358,20 @@ namespace DeepSpaceYGO
                     __result = Active.MakeMentor();
                     return false;
                 }
-                if (identifier == ShowcaseBuyerId)
+                if (identifier == KaibaId)
+                {
+                    __result = Active.MakeKaibaFromSave();
+                    return false;
+                }
+                if (identifier == ShowcaseBuyerId ||
+                    identifier == "deep_space_ygo.showcase.Fighter" ||
+                    identifier == "deep_space_ygo.showcase.Specialist" ||
+                    identifier == "deep_space_ygo.visit.Fighter" ||
+                    identifier == "deep_space_ygo.visit.Specialist")
                 {
                     __result = Active.CreateShowcaseBuyer(false);
+                    if (identifier.StartsWith("deep_space_ygo.visit.", StringComparison.Ordinal))
+                        __result.identifier = identifier;
                     return false;
                 }
                 if (identifier == ShowcaseCollectorId)
@@ -344,21 +425,34 @@ namespace DeepSpaceYGO
             return offer;
         }
 
+        internal bool BankruptAccepts(GameItem item)
+        {
+            if (item == null) return false;
+            if (IsBannedCard(item)) return false;
+            return true;
+        }
+
         // Null delegates to vanilla. Matching both predicates also covers specialist dialogue.
         internal static bool? Decision(StoreClient client, GameItem item)
         {
             if (item?.identifier == null || !client.IsClientBuying()) return null;
             var mod = Active;
+            if(mod!=null && client?.identifier==KaibaId)
+                return mod.KaibaAccepts(item);
             if(mod!=null && mod.profiles.TryGetValue(client,out var buyer) &&
-               (buyer.role==Role.Collector || buyer.role==Role.Specialist) &&
+               buyer.role==Role.Collector &&
                mod.ResolveCard(item)==null) return false;
+            bool yugi = client?.identifier=="deep_space_ygo.visit.Yugi" ||
+                        (mod!=null && mod.profiles.TryGetValue(client, out var yugiVisit) && yugiVisit.role==Role.Yugi);
+            if (yugi && (item.identifier == Market.Pack || mod?.ResolveCard(item)==null)) return false;
             if (item.identifier == Market.Pack) return true;
             var card = mod?.ResolveCard(item);
             if (card == null) return null;
             var status = mod.league.StatusOf(card,mod.pool);
             if (!mod.profiles.TryGetValue(client, out var visit))
                 return status == Status.Banned ? false : (bool?)null;
-            int percent = visit.OfferPercent(card, status);
+            if (status == Status.Banned && !Visit.AllowsBannedCards(visit.role)) return false;
+            int percent = visit.OfferPercent(card, status, mod.archetypes);
             // Affordability and over-budget donation are handled by vanilla negotiation.
             return percent > 0;
         }
@@ -372,10 +466,10 @@ namespace DeepSpaceYGO
                 !PlayerStore.HasInstance || !GeneralHelper.IsItemOwned(item) || item.parentInventory == null ||
                 EmporiumEntry.Instance == null || item.parentInventory != EmporiumEntry.Instance.backInvinvElement) return 100;
             var client = PlayerStore.Instance.currentClientInstance?.GetClientBlueprint();
-            if (client == null || !profiles.TryGetValue(client, out visit) || visit.Seller) return 100;
+            if (client == null || !profiles.TryGetValue(client, out visit) || visit.Seller || visit.role==Role.Kaiba) return 100;
             var status=league.StatusOf(card,pool);
             if(visit.role==Role.Collector) collectorStatus=status;
-            return visit.OfferPercent(card,status);
+            return visit.OfferPercent(card,status,archetypes);
         }
     }
 
@@ -403,15 +497,9 @@ namespace DeepSpaceYGO
         // quote and its breakdown see this feature, never the card's saved tags.
         internal static ItemFeature Attach(GameItem item, Role role)
         {
-            string Id = role == Role.Fighter ? "deep_space_ygo.strength_bonus"
-                : role == Role.Specialist ? "deep_space_ygo.specialist_bonus"
-                : "deep_space_ygo.fan_bonus";
-            string title = role == Role.Fighter ? "强度加成"
-                : role == Role.Specialist ? "专收加成"
-                : "情怀加成";
-            int modVal = role == Role.Fighter ? Visit.StrengthBonus
-                : role == Role.Specialist ? Visit.SpecialistBonus
-                : Visit.FanBonus;
+            string Id = "deep_space_ygo.fan_bonus";
+            string title = "情怀加成";
+            int modVal = Visit.FanBonus;
             if(item.itemFeatures.Exists(f=>f.identifier==Id)) return null;
             var bonus=new ItemFeature(ItemFeature.FeatureType.ClientTemporary)
                 {identifier=Id,category=Id,valueStage=ItemFeature.ValueStage.Market,isFeatureMatch=true}
@@ -433,8 +521,9 @@ namespace DeepSpaceYGO
             var entry=Entry.Active;
             if(entry==null) return null;
             int percent=entry.Offer(item,out var visit,out collectorStatus);
+            if(visit?.role==Role.Kaiba) return null;
             if(percent<=100) return null;
-            if(visit.role==Role.Fan || visit.role==Role.Fighter || visit.role==Role.Specialist) return Attach(item,visit.role);
+            if(visit.role==Role.Fan) return Attach(item,visit.role);
             otherPercent=percent;
             return null;
         }
@@ -462,21 +551,23 @@ namespace DeepSpaceYGO
     internal static class FanSettlement
     {
         private static void Prefix(GameItem __0,ItemFeature.ValueStage __1,
-            out (ItemFeature bonus,int premium,Status? collectorStatus) __state)
+            out (ItemFeature bonus,int premium,Status? collectorStatus,bool yugiBonus) __state)
         {
             __state=default;
             if(__1!=ItemFeature.ValueStage.Market) return;
             var bonus=FanBonusFeature.Begin(__0,out int percent,out Status? collectorStatus);
-            __state=(bonus,percent-100,collectorStatus);
+            var client=PlayerStore.HasInstance ? PlayerStore.Instance.currentClientInstance?.GetClientBlueprint() : null;
+            bool yugi=client?.identifier=="deep_space_ygo.visit.Yugi" && percent>100;
+            __state=(bonus,percent-100,collectorStatus,yugi);
         }
 
         // BuyerPremium already multiplies the final rounded quote. This feature lives
         // only in the native display list, never in GameItem.itemFeatures.
-        internal static void AppendPremium(string heading,List<(string,List<ItemFeature>)> rows,int premium,Status? collectorStatus)
+        internal static void AppendPremium(string heading,List<(string,List<ItemFeature>)> rows,int premium,Status? collectorStatus, bool yugiBonus=false)
         {
-            if(premium<=0 || !collectorStatus.HasValue) return;
-            string label=collectorStatus==Status.Banned ? "禁卡溢价" : "收藏加成";
-            const string id="deep_space_ygo.collector_premium_display";
+            if(premium<=0 || (!collectorStatus.HasValue && !yugiBonus)) return;
+            string label=yugiBonus ? "黑魔导加成" : (collectorStatus==Status.Banned ? "禁卡溢价" : "收藏加成");
+            string id=yugiBonus ? "deep_space_ygo.yugi_premium_display" : "deep_space_ygo.collector_premium_display";
             var features=rows.Find(r=>r.Item1==heading).Item2;
             if(features==null)
             {
@@ -491,9 +582,10 @@ namespace DeepSpaceYGO
         }
 
         private static void Postfix(string __2,List<(string,List<ItemFeature>)> __3,
-            (ItemFeature bonus,int premium,Status? collectorStatus) __state) => AppendPremium(__2,__3,__state.premium,__state.collectorStatus);
+            (ItemFeature bonus,int premium,Status? collectorStatus,bool yugiBonus) __state) =>
+            AppendPremium(__2,__3,__state.premium,__state.collectorStatus,__state.yugiBonus);
 
-        private static void Finalizer(GameItem __0,(ItemFeature bonus,int premium,Status? collectorStatus) __state) =>
+        private static void Finalizer(GameItem __0,(ItemFeature bonus,int premium,Status? collectorStatus,bool yugiBonus) __state) =>
             FanBonusFeature.Remove(__0,__state.bonus);
     }
 
@@ -518,6 +610,20 @@ namespace DeepSpaceYGO
             if (__result == null || !__instance.IsClientBuying()) return;
             var original = __result;
             __result = item => Entry.Decision(__instance, item) ?? original(item);
+        }
+    }
+
+    [HarmonyPatch(typeof(BarterCondition), nameof(BarterCondition.IsItemValid))]
+    internal static class BankruptBanGate
+    {
+        private static void Postfix(GameItem __0, ref bool __result)
+        {
+            if (!__result) return;
+            var entry = Entry.Active;
+            if (entry == null || !PlayerStore.HasInstance) return;
+            var client = PlayerStore.Instance.currentClientInstance?.GetClientBlueprint();
+            if (client?.identifier != "deep_space_ygo.visit.Bankrupt") return;
+            if (!entry.BankruptAccepts(__0)) __result = false;
         }
     }
 }

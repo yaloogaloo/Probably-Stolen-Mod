@@ -14,7 +14,7 @@ namespace DeepSpaceTCG
     {
         private const string AlbumKey = "album.unlocked.v1", StoredKey = "album.stored.v1",
             AlbumId = "deep_space_tcg.album", ZoomId = "deep_space_tcg.zoom";
-        private readonly Album album = new Album();
+
         private readonly StarArt art = new StarArt();
         private Album.Filter filter = new Album.Filter();
 
@@ -36,7 +36,7 @@ namespace DeepSpaceTCG
             if (EmporiumEntry.Instance == null) yield break;
             foreach (var item in EmporiumEntry.Instance.GetAllItems().Distinct())
                 if (item?.identifier != null && catalog.TryGetValue(item.identifier, out var card) && card != null &&
-                    item.parentInventory != EmporiumEntry.Instance.trashInvElement && GeneralHelper.IsItemEffectivelyOwned(item))
+                    GeneralHelper.IsItemEffectivelyOwned(item))
                     for (int i = 0; i < item.unitCount; i++) yield return card;
         }
 
@@ -45,50 +45,119 @@ namespace DeepSpaceTCG
 
         private const string LockedKey = "album.locked.v1";
 
-        internal void SaveAlbumState()
-        {
-            ModHelper.SetModData(id, AlbumKey, album.Save());
-            ModHelper.SetModData(id, StoredKey, album.SaveStored());
-            ModHelper.SetModData(id, LockedKey, album.SaveLocked());
-            if(totalLabel!=null) totalLabel.text=Album.ValueLabel(BinderTotal);
-        }
-
         private HashSet<string> Remember(IEnumerable<Card> cards)
         {
-            var added = album.Discover(cards);
-            if (added.Count > 0) ModHelper.SetModData(id, AlbumKey, album.Save());
+            var added = discovery.Discover(cards);
+            if (added.Count > 0) ModHelper.SetModData(id, AlbumKey, discovery.Save());
             return added;
         }
 
-        internal HashSet<string> StoreCardsIntoBinder(IEnumerable<Card> cards)
+        // Give each draw a physical destination before the pack leaves the inventory.
+        // Closing to the bag moves already delivered cards, never generates a second reward.
+        private BinderStorage OpeningBook()
         {
-            var fresh = new HashSet<string>();
-            foreach (var card in cards)
+            var books = Books(EmporiumEntry.Instance);
+            CheckMigration(books);
+            return BinderStorage.Read(PreferredBook(books, opened?.Book));
+        }
+
+        internal static bool DepositPack(BinderStorage destination, Card[] draw, Func<bool> consume)
+        {
+            if (destination == null || !destination.Current || !CanUseItem(destination.Book)) return false;
+            foreach (var group in draw.GroupBy(c=>c.Id))
+                if (destination.Cards.StoredCount(group.Key) > int.MaxValue-group.Count()) return false;
+            foreach (var card in draw) destination.Cards.AddStored(card.Id);
+            if (!destination.Commit()) return false;
+            bool consumed=false;
+            try { return consumed=consume(); }
+            finally
             {
-                if (card == null) continue;
-                if (!album.Known.Contains(card.Id)) fresh.Add(card.Id);
-                album.AddStored(card.Id, 1);
+                if (!consumed)
+                {
+                    foreach (var card in draw) destination.Cards.TakeOneStored(card.Id);
+                    destination.Commit();
+                }
             }
-            SaveAlbumState();
-            if(activeAlbumUI?.Body!=null && CustomUIManager.Instance?.IsOpen(AlbumId)==true) ShowAlbum();
-            return fresh;
+        }
+
+        internal static bool DeliverPack(
+            Card[] draw,
+            ref BinderStorage destination,
+            Func<bool> canConsume,
+            Func<Card, List<GameItem>, bool> placePhysical,
+            Func<bool> consume,
+            Action<GameItem> destroy)
+        {
+            if (draw == null || draw.Length == 0 || (canConsume != null && !canConsume())) return false;
+            if (destination != null)
+            {
+                if (DepositPack(destination, draw, consume)) return true;
+                // Target binder disappeared, became stale, or hit capacity at settlement:
+                // never swallow cards — fall through to physical card placement if pack is still eligible.
+                destination = null;
+                if (canConsume != null && !canConsume()) return false;
+            }
+            return Delivery.TryPack<GameItem>(draw, placePhysical, consume, destroy);
+        }
+
+        private bool DeliverOpening(GameItem pack, Card[] draw, ref BinderStorage destination) =>
+            DeliverPack(draw, ref destination, () => Eligible(pack),
+                PlacePhysicalCard, () => Consume(pack), item => item.Destroy());
+
+        private void OpeningDelivered(IEnumerable<Card> cards)
+        {
+            Remember(cards);
+            if (opened != null && !opened.Current) opened = BinderStorage.Read(opened.Book);
+            RefreshOpenAlbum();
+            RefreshCommissionUI();
+        }
+
+        private void MoveOpeningToBag(BinderStorage receipt, IEnumerable<Card> cards)
+        {
+            if (receipt == null || !receipt.Current || !CanUseItem(receipt.Book)) return;
+            var staged = new List<GameItem>();
+            bool committed = false;
+            try
+            {
+                foreach (var card in cards)
+                {
+                    if (receipt.Cards.StoredCount(card.Id) > 0 && PlacePhysicalCard(card, staged))
+                        receipt.Cards.TakeOneStored(card.Id);
+                }
+                committed = CanUseItem(receipt.Book) && receipt.Commit();
+            }
+            finally
+            {
+                if (!committed) foreach (var item in staged) item.Destroy();
+            }
+            RefreshOpenAlbum(receipt.Book);
+            RefreshCommissionUI();
         }
 
         private void LoadAlbum()
         {
-            album.Restore(ModHelper.GetModData(id, AlbumKey, ""));
-            album.RestoreStored(ModHelper.GetModData(id, StoredKey, ""));
-            album.RestoreLocked(ModHelper.GetModData(id, LockedKey, ""));
+            discovery.Restore(ModHelper.GetModData(id, AlbumKey, ""));
+            var books = Books(EmporiumEntry.Instance);
+            awaitingBook = true;
+            CheckMigration(books);
+            if (awaitingBook) DiscoverBooks(books);
             Remember(Holdings());
         }
 
         private void ExtractOneFromBinder(Card card, SlotMarker slot)
         {
-            if(!BinderTransfer.Commit(album,card,slot)) return;
-            SaveAlbumState();
-            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（剩余 ×{album.StoredCount(card.Id)}）");
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
-                ShowAlbum();
+            var source = opened;
+            var item = slot?.item;
+            if (card == null || card.Unresolved || !ValidOpenBook() || !BinderTransfer.Commit(source.Cards,card,slot)) return;
+            if (!CanUseItem(source.Book) || !source.Commit())
+            {
+                item.Destroy();
+                if (opened == source) opened = BinderStorage.Read(source.Book);
+                return;
+            }
+            RefreshCommissionUI();
+            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（剩余 ×{source.Cards.StoredCount(card.Id)}）");
+            RefreshOpenAlbum(source.Book);
         }
 
         [HarmonyPatch(typeof(PlayerStore), nameof(PlayerStore.BuyItem))]
@@ -97,7 +166,7 @@ namespace DeepSpaceTCG
             private static void Postfix(GameItem __0)
             {
                 var entry = Active;
-                if (entry != null && __0?.identifier != null && (__0.identifier == Market.Pack || __0.identifier == Market.Pack151 || entry.expansions.ContainsKey(__0.identifier)) && entry.tempTestMode)
+                if (entry != null && __0?.identifier != null && (__0.identifier == Market.Pack || __0.identifier == Market.Pack151 || __0.identifier == Market.SrPack || entry.expansions.ContainsKey(__0.identifier)) && entry.tempTestMode)
                     entry.Refresh(__0, null);
                 if (entry != null && __0?.identifier != null && entry.catalog.TryGetValue(__0.identifier, out var card)
                     && card != null && GeneralHelper.IsItemEffectivelyOwned(__0))
@@ -146,15 +215,31 @@ namespace DeepSpaceTCG
         {
             if (!enabled || dragged == null || !TryGetCard(dragged.identifier, out var card)) return;
             if (!GeneralHelper.IsItemEffectivelyOwned(dragged)) return;
-            int count = Math.Max(1, dragged.unitCount);
-            album.AddStored(card.Id, count);
-            SaveAlbumState();
-            dragged.Destroy();
-            log.Log($"已直接拖入卡册页面：{card.Name} ×{count}（册内共 ×{album.StoredCount(card.Id)}）");
-            ShowAlbum();
+            if (ValidOpenBook()) AbsorbCardIntoAlbum(dragged, opened.Book);
         }
 
-        private void OnAlbumClosed()
+        // CreateWindow closes any previous window with the same ID, even when hidden.
+        // Retire its callback before construction, without losing the newly selected book.
+        private Action albumClose;
+        private Action BeginAlbumWindow(Action release)
+        {
+            if (albumClose != null)
+            {
+                albumClose = null;
+                release();
+            }
+            Action close = null;
+            close = () =>
+            {
+                if (!ReferenceEquals(albumClose, close)) return;
+                albumClose = null;
+                opened = null;
+                release();
+            };
+            return albumClose = close;
+        }
+
+        private void ReleaseAlbumWindow()
         {
             if (activeAlbumUI?.Window?.Rect != null)
                 savedAlbumPos = activeAlbumUI.Window.Rect.anchoredPosition;
@@ -165,6 +250,7 @@ namespace DeepSpaceTCG
                 spread.SetParent(null,false);
             }
             pendingFaces.Clear();
+            albumEpoch++;
             activeAlbumUI = null;
             ClosePreview();
         }
@@ -185,12 +271,20 @@ namespace DeepSpaceTCG
         readonly List<Action> updateControls=new List<Action>();
         readonly Action<Album.Row>[] bindPocket=new Action<Album.Row>[Album.Filter.PageSize];
         // Drop jobs on navigation, close and save changes. Never show the previous card while decoding.
-        readonly Queue<(int slot,Album.Row row)> pendingFaces=new Queue<(int,Album.Row)>(Album.Filter.PageSize);
+        readonly Queue<(int epoch,int slot,Album.Row row)> pendingFaces=new Queue<(int,int,Album.Row)>(Album.Filter.PageSize);
+        int albumEpoch;
         private void LoadNextPocket()
         {
-            if(pendingFaces.Count==0 || activeAlbumUI?.Body==null || spread==null) return;
-            var next=pendingFaces.Dequeue();
-            bindPocket[next.slot](next.row);
+            if(pendingFaces.Count==0 || activeAlbumUI?.Body==null || spread==null || !spread.gameObject.activeInHierarchy) return;
+            while(pendingFaces.Count>0)
+            {
+                var next=pendingFaces.Dequeue();
+                if(next.epoch!=albumEpoch || next.row==null) continue;
+                if(next.slot<0 || next.slot>=bindPocket.Length || bindPocket[next.slot]==null) return;
+                if(!next.row.Unresolved) art.Picture(next.row.Card);
+                bindPocket[next.slot](next.row);
+                return;
+            }
         }
 
         int spreadPages;
@@ -202,6 +296,7 @@ namespace DeepSpaceTCG
         {
             if(spread!=null) UnityEngine.Object.Destroy(spread.gameObject);
             pendingFaces.Clear();
+            albumEpoch++;
             spread=null;
             albumSearchInput=null;
             totalLabel=filteredLabel=pageLabel=null;
@@ -209,60 +304,75 @@ namespace DeepSpaceTCG
             Array.Clear(bindPocket,0,bindPocket.Length);
         }
 
+        internal bool AlbumWindowVisible() =>
+            CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId) &&
+            activeAlbumUI?.Body != null;
+
+        internal static bool CanRefreshOpenAlbum(bool windowVisible, GameItem openedBook, GameItem changedBook) =>
+            windowVisible && openedBook != null && (changedBook == null || openedBook == changedBook);
+
+        // Inventory, harvest, drag and market refresh may only redraw the book already on screen.
+        internal void RefreshOpenAlbum(GameItem book = null)
+        {
+            if (!CanRefreshOpenAlbum(AlbumWindowVisible(), opened?.Book, book)) return;
+            ShowAlbum();
+        }
+
+        private void EnsureAlbumWindow()
+        {
+            filter.Grade = 0;
+            filter.Type = 0;
+            filter.Search = "";
+            filter.Page = 0;
+            filterByAttribute = false;
+            if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
+            // ESC goes through StoreUIManager.CloseTopmostEscapeTarget + PaperPanelFocusStamp,
+            // not CustomUIManager.closeOnEscape (avoids closing album and trade UI together).
+            activeAlbumUI=new CardUI(art,AlbumId,L.Ui("AlbumWindow.title"),920,630,BeginAlbumWindow(ReleaseAlbumWindow),true,false);
+            var background=activeAlbumUI.Body.GetComponent<Image>();
+            background.color=RGB(0x15171d);
+            background.raycastTarget=true;
+            var frame=activeAlbumUI.Window.Rect.GetComponent<Image>();
+            if(frame!=null) frame.raycastTarget=true;
+        }
+
         private void ShowAlbum()
         {
             if (!enabled || CustomUIManager.Instance == null || EmporiumEntry.Instance == null) return;
+            if (opened == null || activeAlbumUI?.Body == null) return;
+            if (!opened.Current) opened = BinderStorage.Read(opened.Book);
+            if (!ValidOpenBook()) { CustomUIManager.Instance.CloseWindow(AlbumId); return; }
             if(filter.Sort<0 || filter.Sort>2) filter.Sort=0;
-            bool opening=activeAlbumUI?.Body==null || !CustomUIManager.Instance.IsOpen(AlbumId);
-            if (opening)
-            {
-                if (album.Stored.Count == 0 && PlayerStore.HasInstance) LoadAlbum();
-                filter.Grade = 0;
-                filter.Type = 0;
-                filter.Search = "";
-                filter.Page = 0;
-                filterByAttribute = false;
-                if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
-            }
             var rows=album.View(pool,market,league,filter);
             spreadPages=Math.Max(1,(rows.Length+Album.Filter.PageSize-1)/Album.Filter.PageSize);
             filter.Page=Math.Min(filter.Page,spreadPages-1);
-            if(opening)
-            {
-                // ESC goes through StoreUIManager.CloseTopmostEscapeTarget + PaperPanelFocusStamp,
-                // not CustomUIManager.closeOnEscape (avoids closing album and trade UI together).
-                activeAlbumUI=new CardUI(art,AlbumId,L.Ui("AlbumWindow.title"),920,630,OnAlbumClosed,true,false);
-                var background=activeAlbumUI.Body.GetComponent<Image>();
-                background.color=RGB(0x15171d);
-                background.raycastTarget=true;
-                var frame=activeAlbumUI.Window.Rect.GetComponent<Image>();
-                if(frame!=null) frame.raycastTarget=true;
-            }
             if(spread==null)
             {
                 updateControls.Clear();
                 spread=Node(activeAlbumUI.Body,0,0,920,630);
                 BuildSpread(activeAlbumUI);
             }
-            else if(opening) spread.SetParent(activeAlbumUI.Body,false);
+            else if(spread.parent != activeAlbumUI.Body)
+                spread.SetParent(activeAlbumUI.Body,false);
 
+            if (opened == null || activeAlbumUI == null) return;
             foreach(var update in updateControls) update();
             filteredLabel.text=L.F("AlbumWindow.count",rows.Length);
             pageLabel.text=L.F("AlbumWindow.pages",album.Stored.Count,filter.Page+1,spreadPages);
             totalLabel.text=Album.ValueLabel(BinderTotal);
             pendingFaces.Clear();
+            albumEpoch++;
+            int epoch=albumEpoch;
             for(int i=0;i<bindPocket.Length;i++)
             {
                 int index=filter.Page*bindPocket.Length+i;
                 var row=index<rows.Length?rows[index]:null;
-                if(row!=null && !art.HasFace(row.Card))
-                {
-                    pendingFaces.Enqueue((i,row));
-                    row=null;
-                }
+                if(row!=null && !row.Unresolved && art.FaceFailed(row.Card)) art.RetryFace(row.Card);
                 bindPocket[i](row);
+                if(row==null || row.Unresolved) continue;
+                if(!art.FaceLoaded(row.Card)) pendingFaces.Enqueue((epoch,i,row));
             }
-            if(!opening) return;
+            if(activeAlbumUI.Window.IsVisible) return;
             spread.gameObject.SetActive(true);
             activeAlbumUI.Window.Show();
             if(savedAlbumPos.HasValue) activeAlbumUI.Window.Rect.anchoredPosition=savedAlbumPos.Value;
@@ -575,49 +685,63 @@ namespace DeepSpaceTCG
             }
             Click(lockBtn,()=>{
                 if(string.IsNullOrEmpty(currentCardId)) return;
+                if (!ValidOpenBook()) return;
                 album.ToggleLock(currentCardId);
-                SaveAlbumState();
+                opened.Commit();
                 RefreshLockVisual();
                 RefreshCommissionUI();
             });
             var tt=rect.gameObject.AddComponent<CustomUITooltipTrigger>();
             var drag=rect.gameObject.AddComponent<BinderCardDragHandler>();
-            drag.SourceAlbum=album;
             drag.OnExtractOne=ExtractOneFromBinder;
             drag.OnClickZoom=ShowCardZoom;
             int language=-1;
             Album.Row last=null;
             bool lastLocked=false;
+            bool lastFaceReady=false;
             return row=>{
                 root.gameObject.SetActive(row!=null);
                 if(row==null) return;
+                drag.SourceAlbum=album;
                 drag.BinderRect=activeAlbumUI.Window.Rect;
-                bool isLocked=album.IsLocked(row.Card.Id);
-                if(last==row && language==LocalizationManager.Revision && lastLocked==isLocked) return;
+                string key=row.StorageKey ?? row.Card.Id;
+                bool isLocked=album.IsLocked(key);
+                bool faceReady=!row.Unresolved && art.FaceLoaded(row.Card);
+                if(last==row && language==LocalizationManager.Revision && lastLocked==isLocked && lastFaceReady==faceReady)
+                {
+                    count.text="×"+row.Count;
+                    tt.tooltipText=row.TooltipText();
+                    return;
+                }
                 language=LocalizationManager.Revision;
                 lastLocked=isLocked;
-                currentCardId=row.Card.Id;
+                lastFaceReady=faceReady;
+                currentCardId=key;
                 RefreshLockVisual();
-                face.sprite=art.FaceSprite(row.Card);
-                face.color=face.sprite!=null?White:Ink;
-                missing.text=face.sprite!=null?"":row.Card.DisplayName;
-                fx.Rank=CardPool.Rank(row.Card);
+                Sprite picture=faceReady ? art.FaceSprite(row.Card) : null;
+                Sprite shown=picture ?? art.BackSprite();
+                face.sprite=shown;
+                face.color=shown!=null?White:Ink;
+                if(row.Unresolved) missing.text=row.FailureReason ?? L.Ui("Album.unknown");
+                else if(picture==null) missing.text=art.FaceFailed(row.Card) ? L.Ui("AlbumWindow.faceFailed") : "";
+                else missing.text="";
+                fx.Rank=row.Unresolved ? -1 : CardPool.Rank(row.Card);
                 aura.color=Color.clear;
-                PtcgFoil.Bind(face,face.sprite!=null?fx.Rank:-1,cardId:row.Card?.Id);
-                fx.enabled=fx.Rank>=2;
+                PtcgFoil.Bind(face,picture!=null?fx.Rank:-1,cardId:row.Unresolved?null:row.Card?.Id);
+                fx.enabled=picture!=null && fx.Rank>=2;
                 aura.gameObject.SetActive(fx.enabled);
                 count.text="×"+row.Count;
                 tt.tooltipText=row.TooltipText();
-                drag.Card=row.Card;
+                drag.Card=row.Unresolved?null:row.Card;
                 drag.Count=row.Count;
-                drag.Picture=face.sprite!=null?face.sprite.texture:null;
+                drag.Picture=picture!=null?picture.texture:null;
                 last=row;
             };
         }
 
         internal void ShowCardZoom(Card card)
         {
-            if (card == null || CustomUIManager.Instance == null) return;
+            if (card == null || card.Unresolved || CustomUIManager.Instance == null) return;
             ClosePreview();
             var albumRect = activeAlbumUI?.Window?.Rect;
             var albumCanvas = albumRect != null ? CardUI.EffectiveCanvas(albumRect) : null;

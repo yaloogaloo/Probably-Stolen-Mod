@@ -37,18 +37,20 @@ namespace DeepSpaceYGO
         internal static bool AlreadyReceived(int legacy,bool marked,bool owned) =>
             legacy==3 || marked || owned;
 
-        internal static bool Complete(bool started,bool binder,bool note) =>
-            binder && (!started || note);
+        internal static bool Complete(bool started,bool binder,bool note,bool lucky=true) =>
+            binder && (!started || (note && lucky));
 
         internal static bool NeedsVisit(int day,bool started,bool done,bool binder) =>
             day>=1 && !started && !done && !binder;
 
         internal static void Deliver(bool started,bool done,bool binder,bool note,
-            Func<bool> giveBinder,Action markBinder,Func<bool> giveNote,Action markNote)
+            Func<bool> giveBinder,Action markBinder,Func<bool> giveNote,Action markNote,
+            Func<bool> giveLucky=null,Action markLucky=null,bool lucky=true)
         {
             if(!started || done) return;
             if(!binder && giveBinder()) markBinder();
             if(!note && giveNote()) markNote();
+            if(giveLucky!=null && !lucky && giveLucky()) markLucky();
         }
     }
 }

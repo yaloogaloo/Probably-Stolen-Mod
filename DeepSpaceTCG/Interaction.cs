@@ -16,13 +16,13 @@ namespace DeepSpaceTCG
 
         private static bool IsDisallowedPackContainer(GameInventory inv, EmporiumEntry store) =>
             inv == null || store == null ||
-            inv == store.trashInvElement || inv == store.trashcanInvElement ||
             inv == store.drainInvElement || inv == store.soldElement ||
             inv == store.hiddenElement || inv == store.responseInventory ||
             inv == store.responseInventoryClosable;
 
         internal static bool IsPackItem(GameItem item) =>
             item != null && (item.identifier == Market.Pack || item.identifier == Market.Pack151 || item.identifier == Market.PremiumPack ||
+                item.identifier == Market.SrPack ||
                 (item.identifier!=null && Active?.expansions.ContainsKey(item.identifier)==true));
 
         internal static bool EligibleAt(GameItem item, GameInventory bag, GameInventory counter) =>
@@ -40,18 +40,8 @@ namespace DeepSpaceTCG
             return GeneralHelper.IsItemEffectivelyOwned(item) && item.MayRemove();
         }
 
-        private static IEnumerable<GameItem> Packs()
-        {
-            var store = EmporiumEntry.Instance;
-            if (store == null) yield break;
-            foreach (var inv in new GameInventory[] {
-                store.frontInvinvElement, store.backInvinvElement, store.backInvinvElementCounter,
-                store.invElement, store.showcaseElement, store.bazarLeftinvElement,
-                store.afterhourInventory, store.stashHolderElement
-            })
-                if (inv != null) foreach (var item in inv.childItems)
-                    if (Eligible(item)) yield return item;
-        }
+        private static IEnumerable<GameItem> Packs() =>
+            PlayerItems(EmporiumEntry.Instance).Where(Eligible);
 
         private void DebugOpenPack()
         {
@@ -73,24 +63,53 @@ namespace DeepSpaceTCG
             Panel(L.Ui("Interaction.title")).AddLabel(message).AddButton(L.Ui("Interaction.close"), Close).Show();
         }
 
-        internal bool PlaceCardToBagOrCounter(Card card)
+        internal static GameInventory[] PhysicalCardTargets(EmporiumEntry store, bool isOutside) =>
+            store is null ? Array.Empty<GameInventory>() :
+            isOutside
+                ? new GameInventory[] { store.afterhourInventory, store.invElement, store.frontInvinvElement,
+                    store.backInvinvElement, store.backInvinvElementCounter, store.stashHolderElement }
+                : new GameInventory[] { store.invElement, store.frontInvinvElement,
+                    store.backInvinvElement, store.backInvinvElementCounter, store.stashHolderElement };
+
+        internal static bool PlaceOwnedIn(GameInventory target, GameItem item)
         {
-            if (card == null || EmporiumEntry.Instance == null) return false;
-            var bag = EmporiumEntry.Instance.invElement;
-            var counter = EmporiumEntry.Instance.frontInvinvElement;
-            var staged = new List<GameItem>(1);
+            if (target == null || item == null || target.IsInsertLocked() || !GeneralHelper.MayPlayerInsertInto(target))
+                return false;
+            ModHelper.SetItemOwnerShip(item, true);
+            GraphUtils.TryAcceptAll(target, item, -1);
+            return item.parentInventory != null && GeneralHelper.IsItemEffectivelyOwned(item);
+        }
+
+        internal static bool PlacePhysicalCard(Card card, List<GameItem> staged, EmporiumEntry store,
+            Func<string, GameItem> spawn, bool isOutside, Func<GameItem, bool> nativeOverflow)
+        {
+            if (card == null || staged == null || spawn == null) return false;
             string key = Market.Prefix + card.Id;
-            if (PlaceOwned(key, false, staged) && staged.Count == 1 && staged[0] != null &&
-                (staged[0].parentInventory == bag || staged[0].parentInventory == counter))
+            var item = spawn(key);
+            if (item == null) return false;
+            if (item.identifier != key) { item.Destroy(); return false; }
+            ModHelper.SetItemOwnerShip(item, true);
+            foreach (var target in PhysicalCardTargets(store, isOutside))
+            {
+                if (PlaceOwnedIn(target, item))
+                {
+                    staged.Add(item);
+                    return true;
+                }
+            }
+            if (nativeOverflow != null && nativeOverflow(item))
+            {
+                staged.Add(item);
                 return true;
-            foreach (var it in staged) it?.Destroy();
-            staged.Clear();
-            if (PlaceOwned(key, true, staged) && staged.Count == 1 && staged[0] != null &&
-                (staged[0].parentInventory == bag || staged[0].parentInventory == counter))
-                return true;
-            foreach (var it in staged) it?.Destroy();
+            }
+            if (item.parentInventory == null) item.Destroy();
             return false;
         }
+
+        private static bool PlacePhysicalCard(Card card, List<GameItem> staged) =>
+            PlacePhysicalCard(card, staged, EmporiumEntry.Instance, ModHelper.SpawnItem,
+                MapUIManager.Instance != null && MapUIManager.Instance.isOutside,
+                item => PlayerStore.HasInstance && PlayerStore.Instance.TryAddDirectSellingItemToTable(item, true, false, true, 0));
 
         internal const string PackCardsTag = "deep_space_tcg.pack_cards";
         private static int _sessionNormalPackCount = 0;
@@ -130,7 +149,11 @@ namespace DeepSpaceTCG
 
             int luck = HealthData.GetLuck();
             Card[] drawn;
-            if (isPremium)
+            if (pack != null && pack.identifier == Market.SrPack)
+            {
+                drawn = pool.DrawSrPack(random);
+            }
+            else if (isPremium)
             {
                 var weights = premiumPackConfig != null ? premiumPackConfig.ResolveGradeWeights()
                     : new[] { 0, 0, 3600, 3000, 2000, 1000, 300, 100 };
@@ -171,7 +194,7 @@ namespace DeepSpaceTCG
                 {
                     if (!Eligible(pack)) { reason = L.Ui("Interaction.changed"); break; }
                     var draw = DrawOpening(pack);
-                    if (!Delivery.TryPack(draw, (c, items) => PlaceOwned(Market.Prefix + c.Id, false, items),
+                    if (!Delivery.TryPack(draw, PlacePhysicalCard,
                         () => Consume(pack), (GameItem item) => item.Destroy()))
                     {
                         reason = L.Ui("Interaction.full");

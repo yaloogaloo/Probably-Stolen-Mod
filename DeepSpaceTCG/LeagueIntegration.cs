@@ -17,8 +17,10 @@ namespace DeepSpaceTCG
             pendingBinder=false;
             ClearPresentation(settle:false); // Never carry a reveal into another save.
             art.Clear(keepPacks:true);
-            album.Restore("");
-            album.RestoreStored("");
+            opened=null;
+            awaitingBook=false;
+            nextBookCheck=0;
+            discovery.Restore("");
             filter=new Album.Filter();
             profiles.Clear();
             ResetTournamentUI();
@@ -85,7 +87,7 @@ namespace DeepSpaceTCG
             PayAndSave();
             RefreshMarket();
             Schedule(PlayerStore.Instance.storeClientManager);
-            if(activeAlbumUI?.Body!=null) ShowAlbum();
+            RefreshOpenAlbum();
             ShowLeague();
         }
 
@@ -182,6 +184,7 @@ namespace DeepSpaceTCG
             private static void Postfix()
             {
                 if (Active == null || !PlayerStore.HasInstance) return;
+                Active.TickBooks();
                 Active.TickPresentation();
                 Active.TickTournament();
                 Active.RetryNotice();

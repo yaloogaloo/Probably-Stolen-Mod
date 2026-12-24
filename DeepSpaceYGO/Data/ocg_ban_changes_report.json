@@ -1,0 +1,589 @@
+{
+  "period_count": 71,
+  "first": "2005-09-01",
+  "last": "2027-01-01",
+  "missing": [
+    {
+      "period": "pre-2005-03",
+      "reason": "KONAMI current official archive starts at 2005-03-01. Earlier lists (1999-08 through 2004-09) are not published on yugioh-card.com and were not invented."
+    },
+    {
+      "period": "2005-03-01",
+      "id": "200503",
+      "reason": "Official full list exists, but no earlier official snapshot is published, so period-to-period changes cannot be computed. The full list is not used as a change list.",
+      "full_list_count": 77,
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200503"
+    }
+  ],
+  "unresolved": [],
+  "periods": [
+    {
+      "effective": "2005-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200509",
+      "raw_change_count": 18,
+      "matched_count": 2,
+      "absent_count": 16,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2006-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200603",
+      "raw_change_count": 25,
+      "matched_count": 1,
+      "absent_count": 24,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2006-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200609",
+      "raw_change_count": 22,
+      "matched_count": 1,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2007-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200703",
+      "raw_change_count": 27,
+      "matched_count": 2,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2007-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200709",
+      "raw_change_count": 32,
+      "matched_count": 0,
+      "absent_count": 32,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2008-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200803",
+      "raw_change_count": 27,
+      "matched_count": 3,
+      "absent_count": 24,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2008-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200809",
+      "raw_change_count": 30,
+      "matched_count": 5,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2009-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200903",
+      "raw_change_count": 27,
+      "matched_count": 4,
+      "absent_count": 23,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2009-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=200909",
+      "raw_change_count": 31,
+      "matched_count": 5,
+      "absent_count": 26,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2010-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201003",
+      "raw_change_count": 30,
+      "matched_count": 2,
+      "absent_count": 28,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2010-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201009",
+      "raw_change_count": 23,
+      "matched_count": 4,
+      "absent_count": 19,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2011-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201103",
+      "raw_change_count": 30,
+      "matched_count": 4,
+      "absent_count": 26,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2011-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201109",
+      "raw_change_count": 35,
+      "matched_count": 3,
+      "absent_count": 32,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2012-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201203",
+      "raw_change_count": 22,
+      "matched_count": 3,
+      "absent_count": 19,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2012-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201209",
+      "raw_change_count": 30,
+      "matched_count": 2,
+      "absent_count": 28,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2013-03-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201303",
+      "raw_change_count": 24,
+      "matched_count": 0,
+      "absent_count": 24,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2013-09-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201309",
+      "raw_change_count": 33,
+      "matched_count": 4,
+      "absent_count": 29,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2013-11-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201311",
+      "raw_change_count": 8,
+      "matched_count": 1,
+      "absent_count": 7,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2014-02-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201402",
+      "raw_change_count": 20,
+      "matched_count": 5,
+      "absent_count": 15,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2014-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201404",
+      "raw_change_count": 18,
+      "matched_count": 6,
+      "absent_count": 12,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2014-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201407",
+      "raw_change_count": 24,
+      "matched_count": 5,
+      "absent_count": 19,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2014-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201410",
+      "raw_change_count": 19,
+      "matched_count": 2,
+      "absent_count": 17,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2015-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201501",
+      "raw_change_count": 33,
+      "matched_count": 4,
+      "absent_count": 29,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2015-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201504",
+      "raw_change_count": 41,
+      "matched_count": 8,
+      "absent_count": 33,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2015-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201507",
+      "raw_change_count": 15,
+      "matched_count": 3,
+      "absent_count": 12,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2015-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201510",
+      "raw_change_count": 31,
+      "matched_count": 4,
+      "absent_count": 27,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2016-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201601",
+      "raw_change_count": 15,
+      "matched_count": 3,
+      "absent_count": 12,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2016-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201604",
+      "raw_change_count": 32,
+      "matched_count": 1,
+      "absent_count": 31,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2016-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201607",
+      "raw_change_count": 14,
+      "matched_count": 0,
+      "absent_count": 14,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2016-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201610",
+      "raw_change_count": 24,
+      "matched_count": 2,
+      "absent_count": 22,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2017-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201701",
+      "raw_change_count": 26,
+      "matched_count": 1,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2017-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201704",
+      "raw_change_count": 23,
+      "matched_count": 3,
+      "absent_count": 20,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2017-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201707",
+      "raw_change_count": 29,
+      "matched_count": 4,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2017-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201710",
+      "raw_change_count": 39,
+      "matched_count": 7,
+      "absent_count": 32,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2018-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201801",
+      "raw_change_count": 31,
+      "matched_count": 3,
+      "absent_count": 28,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2018-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201804",
+      "raw_change_count": 27,
+      "matched_count": 6,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2018-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201807",
+      "raw_change_count": 26,
+      "matched_count": 2,
+      "absent_count": 24,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2018-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201810",
+      "raw_change_count": 28,
+      "matched_count": 3,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2019-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201901",
+      "raw_change_count": 30,
+      "matched_count": 4,
+      "absent_count": 26,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2019-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201904",
+      "raw_change_count": 17,
+      "matched_count": 2,
+      "absent_count": 15,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2019-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201907",
+      "raw_change_count": 28,
+      "matched_count": 8,
+      "absent_count": 20,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2019-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=201910",
+      "raw_change_count": 31,
+      "matched_count": 8,
+      "absent_count": 23,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2020-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202001",
+      "raw_change_count": 32,
+      "matched_count": 7,
+      "absent_count": 25,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2020-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202004",
+      "raw_change_count": 42,
+      "matched_count": 8,
+      "absent_count": 34,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2020-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202007",
+      "raw_change_count": 12,
+      "matched_count": 1,
+      "absent_count": 11,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2020-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202010",
+      "raw_change_count": 14,
+      "matched_count": 3,
+      "absent_count": 11,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2021-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202101",
+      "raw_change_count": 18,
+      "matched_count": 4,
+      "absent_count": 14,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2021-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202104",
+      "raw_change_count": 14,
+      "matched_count": 3,
+      "absent_count": 11,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2021-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202107",
+      "raw_change_count": 14,
+      "matched_count": 2,
+      "absent_count": 12,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2021-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202110",
+      "raw_change_count": 16,
+      "matched_count": 5,
+      "absent_count": 11,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2022-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202201",
+      "raw_change_count": 17,
+      "matched_count": 3,
+      "absent_count": 14,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2022-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202204",
+      "raw_change_count": 25,
+      "matched_count": 4,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2022-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202207",
+      "raw_change_count": 24,
+      "matched_count": 4,
+      "absent_count": 20,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2022-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202210",
+      "raw_change_count": 35,
+      "matched_count": 8,
+      "absent_count": 27,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2023-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202301",
+      "raw_change_count": 32,
+      "matched_count": 11,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2023-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202304",
+      "raw_change_count": 31,
+      "matched_count": 11,
+      "absent_count": 20,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2023-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202307",
+      "raw_change_count": 29,
+      "matched_count": 5,
+      "absent_count": 24,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2023-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202310",
+      "raw_change_count": 26,
+      "matched_count": 5,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2024-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202401",
+      "raw_change_count": 19,
+      "matched_count": 4,
+      "absent_count": 15,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2024-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202404",
+      "raw_change_count": 20,
+      "matched_count": 4,
+      "absent_count": 16,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2024-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202407",
+      "raw_change_count": 27,
+      "matched_count": 6,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2024-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202410",
+      "raw_change_count": 39,
+      "matched_count": 17,
+      "absent_count": 22,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2025-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202501",
+      "raw_change_count": 32,
+      "matched_count": 9,
+      "absent_count": 23,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2025-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202504",
+      "raw_change_count": 23,
+      "matched_count": 6,
+      "absent_count": 17,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2025-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202507",
+      "raw_change_count": 21,
+      "matched_count": 5,
+      "absent_count": 16,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2025-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202510",
+      "raw_change_count": 26,
+      "matched_count": 5,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2026-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202601",
+      "raw_change_count": 29,
+      "matched_count": 8,
+      "absent_count": 21,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2026-04-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202604",
+      "raw_change_count": 26,
+      "matched_count": 7,
+      "absent_count": 19,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2026-07-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202607",
+      "raw_change_count": 20,
+      "matched_count": 8,
+      "absent_count": 12,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2026-10-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202610",
+      "raw_change_count": 28,
+      "matched_count": 8,
+      "absent_count": 20,
+      "unresolved_count": 0
+    },
+    {
+      "effective": "2027-01-01",
+      "source_url": "https://www.yugioh-card.com/japan/event/limitregulation/?list=202701",
+      "raw_change_count": 25,
+      "matched_count": 3,
+      "absent_count": 22,
+      "unresolved_count": 0
+    }
+  ]
+}

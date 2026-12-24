@@ -3,10 +3,16 @@ param(
     [string]$Card, [ValidateRange(0,7)][int]$Rank=5,
     [ValidateRange(0,3)][int]$Finish=0,
     [ValidateRange(-1,1)][float]$TiltX, [ValidateRange(-1,1)][float]$TiltY,
+    [float]$Time=0,
+    [ValidateRange(0,3)][int]$CrystalMode=0,
+    [float]$CrystalStrength=1,
+    [switch]$Baseline,
+    [switch]$SilverTarget,
+    [switch]$Motion,
     [ValidateRange(-1,10)][int]$DebugView=-1,
     [ValidateRange(64,8192)][int]$Width=768, [ValidateRange(64,8192)][int]$Height=864,
     [ValidateSet('Normal','Zoom','Detail')][string]$Size,
-    [switch]$Sheet, [switch]$CompareFoil,
+    [switch]$Sheet, [switch]$CompareFoil, [switch]$EnhOff,
     [string]$Candidate, [string]$Config, [string]$OutDir,
     [switch]$Suite, [switch]$Resident, [switch]$StopResident, [switch]$Open,
     [string]$Unity='D:\Unity\Hub\Editor\2021.3.45f2\Editor\Unity.exe',
@@ -27,7 +33,7 @@ function Resolve-FoilInput($path) {
 }
 try {
     foreach($d in $cache,$logs){[void][IO.Directory]::CreateDirectory($d)}
-    if(!$Card){$Card=Join-Path $root Textures\cards\ygo_004.jpg}
+    if(!$Card){$Card=Join-Path $root Textures\cards\ygo_007.jpg}
     if(!$Config){$Config=Join-Path $root foil_tuning.json}
     if(!$OutDir){$OutDir=Join-Path $logs $id}
     $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
@@ -59,8 +65,12 @@ try {
     if($Candidate){$Candidate=Resolve-FoilInput $Candidate}
     $req=@{card=Resolve-FoilInput $Card; tuning=Resolve-FoilInput $Config; candidate=$Candidate
         width=$Width;height=$Height;rank=$Rank;finish=$Finish;x=$TiltX;y=$TiltY;view=$DebugView
+        time=$Time;crystalMode=0;foilCandidate=(-not $Baseline);silverTarget=((-not $Baseline) -and ($Rank -eq 5) -and (-not $PSBoundParameters.ContainsKey('SilverTarget') -or $SilverTarget));timeDrive=$false
+        crystalStrength=$CrystalStrength;crystalDensity=1;crystalSpectrum=1;crystalMetal=1;crystalParticle=1
+        motion=[bool]$Motion
         output=$out;action=$action;suite=[bool]$Suite;cardOnly=[bool]$Size
-        sheet=[bool]$Sheet;compareFoil=[bool]$CompareFoil}
+        sheet=[bool]$Sheet;compareFoil=[bool]$CompareFoil
+        enhOverride=[bool]$EnhOff;enhEnabled=(!$EnhOff)}
     $pidFile=Join-Path $cache editor.pid
     $editor=$null
     if(Test-Path -LiteralPath $pidFile){

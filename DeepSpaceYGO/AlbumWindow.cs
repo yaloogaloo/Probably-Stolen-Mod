@@ -12,9 +12,8 @@ namespace DeepSpaceYGO
 {
     public sealed partial class Entry
     {
-        private const string AlbumKey = "album.unlocked.v1", StoredKey = "album.stored.v1",
+        internal const string AlbumKey = "album.unlocked.v1", StoredKey = "album.stored.v1",
             AlbumId = "deep_space_ygo.album", ZoomId = "deep_space_ygo.zoom";
-        private readonly Album album = new Album();
         private readonly StarArt art = new StarArt();
         private Album.Filter filter = new Album.Filter();
 
@@ -37,57 +36,107 @@ namespace DeepSpaceYGO
             foreach (var item in EmporiumEntry.Instance.GetAllItems().Distinct())
             {
                 var card = ResolveCard(item);
-                if (card != null &&
-                    item.parentInventory != EmporiumEntry.Instance.trashInvElement && GeneralHelper.IsItemEffectivelyOwned(item))
+                if (card != null && GeneralHelper.IsItemEffectivelyOwned(item))
                     for (int i = 0; i < item.unitCount; i++) yield return card;
             }
         }
 
-        private long BinderTotal=>album.Total(pool,market,league);
+        private long BinderTotal=>album?.Total(pool,market,league) ?? 0;
         private TextMeshProUGUI totalLabel;
 
         internal void SaveAlbumState()
         {
-            ModHelper.SetModData(id, AlbumKey, album.Save());
-            ModHelper.SetModData(id, StoredKey, album.SaveStored());
+            if (opened != null) opened.Commit();
+            ModHelper.SetModData(id, AlbumKey, discovery.Save());
             if(totalLabel!=null) totalLabel.text=Album.ValueLabel(BinderTotal);
         }
 
         private HashSet<string> Remember(IEnumerable<Card> cards)
         {
-            var added = album.Discover(cards);
-            if (added.Count > 0) ModHelper.SetModData(id, AlbumKey, album.Save());
+            var added = discovery.Discover(cards);
+            if (added.Count > 0) ModHelper.SetModData(id, AlbumKey, discovery.Save());
             return added;
         }
 
-        internal HashSet<string> StoreCardsIntoBinder(IEnumerable<Card> cards)
+        internal bool StoreCardsIntoBinder(IEnumerable<Card> cards)
         {
-            var fresh = new HashSet<string>();
-            foreach (var card in cards)
+            var destination = OpeningBook();
+            if (destination == null || cards == null) return false;
+            var draw = cards.Where(c => c != null).ToArray();
+            if (draw.Length == 0) return true;
+            if (!DepositPack(destination, draw, () => true)) return false;
+            Remember(draw);
+            RefreshOpenAlbum(destination.Book);
+            return true;
+        }
+
+        internal bool CanDeliverOpening(IEnumerable<Card> cards) => cards != null;
+
+        internal static bool BeginOpeningSettle(ref bool settled)
+        {
+            if (settled) return false;
+            settled = true;
+            return true;
+        }
+
+        internal static bool HarvestOpening(bool harvested) => harvested;
+
+        internal void DeliverSettledCards(IEnumerable<Card> cards) => SettleOpening(cards, false);
+
+        // One opening session may commit harvest or physical delivery once.
+        internal void CommitOpening(int session, IEnumerable<Card> cards, bool harvest)
+        {
+            if (!ClaimOpeningSession(session)) return;
+            SettleOpening(cards, harvest);
+        }
+
+        internal void SettleOpening(IEnumerable<Card> cards, bool harvest)
+        {
+            var draw = cards?.Where(c => c != null).ToArray() ?? Array.Empty<Card>();
+            if (draw.Length == 0) return;
+            if (harvest && StoreCardsIntoBinder(draw))
             {
-                if (card == null) continue;
-                if (!album.Known.Contains(card.Id)) fresh.Add(card.Id);
-                album.AddStored(card, 1);
+                RefreshOpenAlbum();
+                return;
             }
-            SaveAlbumState();
-            if(activeAlbumUI?.Body!=null && CustomUIManager.Instance?.IsOpen(AlbumId)==true) ShowAlbum();
-            return fresh;
+            foreach (var card in draw)
+            {
+                var item = PlaceSettledCard(card);
+                if (item?.parentInventory != null) continue;
+                // Physical placement failed. Keep the spawned card, or store that one
+                // copy if a binder can take it, so the opening cannot vanish.
+                if (StoreCardsIntoBinder(new[] { card }))
+                {
+                    item?.Destroy();
+                    continue;
+                }
+            }
+            Remember(draw);
         }
 
         private void LoadAlbum()
         {
-            album.Restore(ModHelper.GetModData(id, AlbumKey, ""));
-            album.RestoreStored(ModHelper.GetModData(id, StoredKey, ""));
+            discovery.Restore(ModHelper.GetModData(id, AlbumKey, ""));
+            var books = Books(EmporiumEntry.Instance);
+            awaitingBook = true;
+            CheckMigration(books);
+            if (awaitingBook) DiscoverBooks(books);
             Remember(Holdings());
         }
 
         private void ExtractOneFromBinder(Card card, SlotMarker slot)
         {
-            if(!BinderTransfer.Commit(album,card,slot)) return;
-            SaveAlbumState();
-            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（{card.DisplayRarity}，剩余 ×{album.StoredCount(card)}）");
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
-                ShowAlbum();
+            var source = opened;
+            var item = slot?.item;
+            if (!ValidOpenBook() || !BinderTransfer.Commit(source.Cards,card,slot)) return;
+            if (!CanAccessBook(source.Book) || !source.Commit())
+            {
+                item.Destroy();
+                if (opened == source) opened = BinderStorage.Read(source.Book);
+                return;
+            }
+            log.Log($"已从卡册取出 1 张实体卡：{card.Name}（{card.DisplayRarity}，剩余 ×{source.Cards.StoredCount(card)}）");
+            RefreshOpenAlbum(source.Book);
         }
 
         [HarmonyPatch(typeof(PlayerStore), nameof(PlayerStore.BuyItem))]
@@ -146,12 +195,28 @@ namespace DeepSpaceYGO
             var card = ResolveCard(dragged);
             if (!enabled || dragged == null || card == null) return;
             if (!GeneralHelper.IsItemEffectivelyOwned(dragged)) return;
-            int count = Math.Max(1, dragged.unitCount);
-            album.AddStored(card, count);
-            SaveAlbumState();
-            dragged.Destroy();
-            log.Log($"已直接拖入卡册页面：{card.Name}（{card.DisplayRarity}） ×{count}（册内共 ×{album.StoredCount(card)}）");
-            ShowAlbum();
+            if (ValidOpenBook()) AbsorbCardIntoAlbum(dragged, opened.Book);
+        }
+
+        // CreateWindow closes any previous window with the same ID, even when hidden.
+        // Retire its callback before construction, without losing the newly selected book.
+        private Action albumClose;
+        private Action BeginAlbumWindow(Action release)
+        {
+            if (albumClose != null)
+            {
+                albumClose = null;
+                release();
+            }
+            Action close = null;
+            close = () =>
+            {
+                if (!ReferenceEquals(albumClose, close)) return;
+                albumClose = null;
+                opened = null;
+                release();
+            };
+            return albumClose = close;
         }
 
         private void OnAlbumClosed()
@@ -165,6 +230,7 @@ namespace DeepSpaceYGO
                 spread.SetParent(null,false);
             }
             pendingFaces.Clear();
+            albumEpoch++;
             activeAlbumUI = null;
             ClosePreview();
         }
@@ -185,85 +251,137 @@ namespace DeepSpaceYGO
         readonly List<Action> updateControls=new List<Action>();
         readonly Action<Album.Row>[] bindPocket=new Action<Album.Row>[Album.Filter.PageSize];
         // Drop jobs on navigation, close and save changes. Never show the previous card while decoding.
-        readonly Queue<(int slot,Album.Row row)> pendingFaces=new Queue<(int,Album.Row)>(Album.Filter.PageSize);
+        readonly Queue<(int epoch,int slot,Album.Row row)> pendingFaces=new Queue<(int,int,Album.Row)>(Album.Filter.PageSize);
+        int albumEpoch;
         private void LoadNextPocket()
         {
-            if(pendingFaces.Count==0 || activeAlbumUI?.Body==null || spread==null) return;
-            var next=pendingFaces.Dequeue();
-            bindPocket[next.slot](next.row);
+            if(pendingFaces.Count==0 || activeAlbumUI?.Body==null || spread==null || !spread.gameObject.activeInHierarchy) return;
+            while(pendingFaces.Count>0)
+            {
+                var next=pendingFaces.Dequeue();
+                if(next.epoch!=albumEpoch || next.row==null) continue;
+                if(next.slot<0 || next.slot>=bindPocket.Length || bindPocket[next.slot]==null) return;
+                if(!next.row.Unresolved) art.Picture(next.row.Card);
+                bindPocket[next.slot](next.row);
+                return;
+            }
         }
 
+        private const int BookmarksPerPage = 8;
         int spreadPages;
         TextMeshProUGUI filteredLabel,pageLabel;
-        bool filterByType;
+        int filterMode;
         TMP_InputField albumSearchInput;
+        RectTransform bookmarkRailRect;
+        int bookmarkPage;
+
+        private void PlayBookmarkSound()
+        {
+            try { ModHelper.PlaySound(id, "paper"); }
+            catch { }
+        }
 
         private void ReleaseSpread()
         {
             if(spread!=null) UnityEngine.Object.Destroy(spread.gameObject);
             pendingFaces.Clear();
+            albumEpoch++;
             spread=null;
+            bookmarkRailRect=null;
+            bookmarkPage=0;
             totalLabel=filteredLabel=pageLabel=null;
             albumSearchInput=null;
             updateControls.Clear();
             Array.Clear(bindPocket,0,bindPocket.Length);
         }
 
+        internal bool AlbumWindowVisible() =>
+            CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId) &&
+            activeAlbumUI?.Body != null;
+
+        internal static bool CanRefreshOpenAlbum(bool windowVisible, GameItem openedBook, GameItem changedBook) =>
+            windowVisible && openedBook != null && (changedBook == null || openedBook == changedBook);
+
+        // Inventory, harvest, drag and market refresh may only redraw the book already on screen.
+        internal void RefreshOpenAlbum(GameItem book = null)
+        {
+            if (!CanRefreshOpenAlbum(AlbumWindowVisible(), opened?.Book, book)) return;
+            ShowAlbum();
+        }
+
+        private void EnsureAlbumWindow()
+        {
+            filter.Grade = 0;
+            filter.Type = 0;
+            filter.Archetype = 0;
+            filter.Search = "";
+            filter.Page = 0;
+            filterMode = 0;
+            bookmarkPage = 0;
+            if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
+            // ESC goes through StoreUIManager.CloseTopmostEscapeTarget + PaperPanelFocusStamp,
+            // not CustomUIManager.closeOnEscape (avoids closing album and trade UI together).
+            activeAlbumUI=new CardUI(art,AlbumId,"游戏王卡册",920,630,BeginAlbumWindow(OnAlbumClosed),true,false);
+            var background=activeAlbumUI.Body.GetComponent<Image>();
+            background.color=RGB(0x15171d);
+            background.raycastTarget=true;
+            var frame=activeAlbumUI.Window.Rect.GetComponent<Image>();
+            if(frame!=null) frame.raycastTarget=true;
+        }
+
         private void ShowAlbum()
         {
             if (!enabled || CustomUIManager.Instance == null || EmporiumEntry.Instance == null) return;
+            // OpenBook creates the window first. CustomUIBuilder.GetWindow() hides it,
+            // so this refresh must not require IsOpen/IsVisible.
+            if (opened == null || activeAlbumUI?.Body == null) return;
+            if (!opened.Current) opened = BinderStorage.Read(opened.Book);
+            if (!ValidOpenBook()) { CustomUIManager.Instance.CloseWindow(AlbumId); return; }
             if(filter.Sort<0 || filter.Sort>2) filter.Sort=0;
-            bool opening=activeAlbumUI?.Body==null || !CustomUIManager.Instance.IsOpen(AlbumId);
-            if (opening)
-            {
-                if (album.Stored.Count == 0 && PlayerStore.HasInstance) LoadAlbum();
-                filter.Grade = 0;
-                filter.Type = 0;
-                filter.Search = "";
-                filter.Page = 0;
-                filterByType = false;
-                if (albumSearchInput != null) albumSearchInput.SetTextWithoutNotify("");
-            }
+            filter.Archetypes = archetypes;
+            if (filter.Archetype < 0 || filter.Archetype > archetypes.Count) filter.Archetype = 0;
             var rows=album.View(pool,market,league,filter);
             spreadPages=Math.Max(1,(rows.Length+Album.Filter.PageSize-1)/Album.Filter.PageSize);
             filter.Page=Math.Min(filter.Page,spreadPages-1);
-            if(opening)
-            {
-                // ESC goes through StoreUIManager.CloseTopmostEscapeTarget + PaperPanelFocusStamp,
-                // not CustomUIManager.closeOnEscape (avoids closing album and trade UI together).
-                activeAlbumUI=new CardUI(art,AlbumId,"游戏王卡册",920,630,OnAlbumClosed,true,false);
-                var background=activeAlbumUI.Body.GetComponent<Image>();
-                background.color=RGB(0x15171d);
-                background.raycastTarget=true;
-                var frame=activeAlbumUI.Window.Rect.GetComponent<Image>();
-                if(frame!=null) frame.raycastTarget=true;
-            }
             if(spread==null)
             {
                 updateControls.Clear();
                 spread=Node(activeAlbumUI.Body,0,0,920,630);
                 BuildSpread(activeAlbumUI);
             }
-            else if(opening) spread.SetParent(activeAlbumUI.Body,false);
+            else if(spread.parent != activeAlbumUI.Body)
+                spread.SetParent(activeAlbumUI.Body,false);
+            spread.SetAsLastSibling();
+            var spreadPos = spread.localPosition;
+            if (spreadPos.z != 0f) spread.localPosition = new Vector3(spreadPos.x, spreadPos.y, 0f);
+            spread.gameObject.SetActive(true);
 
+            if (opened == null || album == null || activeAlbumUI == null) return;
             foreach(var update in updateControls) update();
-            filteredLabel.text=$"筛选 {rows.Length} 种";
+            if (filter.Archetype > 0)
+            {
+                var progress = archetypes.Progress(discovery, filter.Archetype);
+                bool hasSubFilter = filter.Grade != 0 || filter.Type != 0 || !string.IsNullOrWhiteSpace(filter.Search);
+                filteredLabel.text = hasSubFilter
+                    ? $"{progress.Name} · 筛选 {rows.Length} 种"
+                    : $"{progress.Name}：已收录 {progress.Owned} / {progress.Total} 种";
+            }
+            else filteredLabel.text=$"筛选 {rows.Length} 种";
             pageLabel.text=$"已收录 {album.Stored.Count} 种 · 第 {filter.Page+1}/{spreadPages} 页";
             totalLabel.text=Album.ValueLabel(BinderTotal);
             pendingFaces.Clear();
+            albumEpoch++;
+            int epoch=albumEpoch;
             for(int i=0;i<bindPocket.Length;i++)
             {
                 int index=filter.Page*bindPocket.Length+i;
                 var row=index<rows.Length?rows[index]:null;
-                if(row!=null && !art.HasFace(row.Card))
-                {
-                    pendingFaces.Enqueue((i,row));
-                    row=null;
-                }
                 bindPocket[i](row);
+                if(row==null || row.Unresolved) continue;
+                if(art.FaceFailed(row.Card)) art.RetryFace(row.Card);
+                if(!art.FaceLoaded(row.Card)) pendingFaces.Enqueue((epoch,i,row));
             }
-            if(!opening) return;
-            spread.gameObject.SetActive(true);
+            if(activeAlbumUI.Window.IsVisible) return;
             activeAlbumUI.Window.Show();
             if(savedAlbumPos.HasValue) activeAlbumUI.Window.Rect.anchoredPosition=savedAlbumPos.Value;
             TouchAlbumFocus();
@@ -280,6 +398,49 @@ namespace DeepSpaceYGO
         {
             var panel=AlbumEscapePanel();
             if(panel!=null) PaperPanelFocusStamp.BumpPanel(panel);
+        }
+
+        internal void RaiseZoomAboveAlbum()
+        {
+            var zoomRoot = zoomOverlay?.OverlayRoot;
+            var zoomCanvas = zoomRoot != null ? zoomRoot.GetComponent<Canvas>() : null;
+            if (zoomCanvas == null) return;
+            // 16:10 letterbox draws the album on LetterboxDockCamera (depth 200).
+            // A paper-layer zoom stays on LetterboxUICamera (depth 100) and falls behind the album.
+            var albumRect = activeAlbumUI?.Window?.Rect;
+            var albumCanvas = albumRect != null ? CardUI.EffectiveCanvas(albumRect) : null;
+            var albumRoot = albumCanvas != null ? albumCanvas.rootCanvas : null;
+            if (albumRoot != null && zoomRoot.transform.parent != albumRoot.transform)
+            {
+                zoomRoot.transform.SetParent(albumRoot.transform, false);
+                var rt = (RectTransform)zoomRoot.transform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                rt.localScale = Vector3.one;
+            }
+            var zoomRt = (RectTransform)zoomRoot.transform;
+            zoomRt.localPosition = new Vector3(zoomRt.localPosition.x, zoomRt.localPosition.y, 0f);
+            int top = albumRoot != null ? albumRoot.sortingOrder : 880;
+            if (albumCanvas != null) top = Math.Max(top, albumCanvas.sortingOrder);
+            if (albumRect != null)
+            {
+                foreach (var canvas in albumRect.GetComponentsInParent<Canvas>(true))
+                    if (canvas != null && canvas != zoomCanvas) top = Math.Max(top, canvas.sortingOrder);
+                foreach (var canvas in albumRect.GetComponentsInChildren<Canvas>(true))
+                    if (canvas != null && canvas != zoomCanvas) top = Math.Max(top, canvas.sortingOrder);
+            }
+            zoomCanvas.overrideSorting = true;
+            if (albumRoot != null)
+            {
+                zoomCanvas.sortingLayerID = albumRoot.sortingLayerID;
+                zoomCanvas.renderMode = albumRoot.renderMode;
+                zoomCanvas.worldCamera = albumRoot.worldCamera;
+                zoomCanvas.planeDistance = albumRoot.planeDistance;
+            }
+            if (zoomCanvas.sortingOrder <= top) zoomCanvas.sortingOrder = top + 20;
+            zoomRoot.transform.SetAsLastSibling();
         }
 
         private void BuildSpread(CardUI ui)
@@ -372,8 +533,8 @@ namespace DeepSpaceYGO
             modeIcon[4]=Seg(6,12.5f,6,2,45f);
             modeIcon[5]=Seg(6,17.5f,6,2,-45f);
             var modeTt=modeBtn.gameObject.AddComponent<CustomUITooltipTrigger>();
-            modeTt.tooltipText="切换筛选：稀有度 / 卡牌类型";
-            Click(modeBtn,()=>{ filterByType=!filterByType; ShowAlbum(); });
+            modeTt.tooltipText="当前：稀有度（点击切换到卡牌类型）";
+            Click(modeBtn,()=>{ filterMode=(filterMode+1)%2; ShowAlbum(); });
 
             // Rarity filter bar: 9 chips * 41px + 8 * 3px = 393px -> x=506..899 (within right page 474..902).
             var rarityGroup=Node(p,0,0,920,44).gameObject;
@@ -388,16 +549,24 @@ namespace DeepSpaceYGO
                 int typeIdx=t;
                 Chip(typeGroup.transform,Album.Filter.Types[typeIdx],506+36*typeIdx,34,11,()=>filter.Type==typeIdx,()=>{filter.Type=typeIdx;Refresh();});
             }
+
             updateControls.Add(()=>{
-                modeBtn.color=filterByType?new Color(.42f,.64f,.88f,.24f):new Color(.86f,.72f,.5f,.13f);
-                var ic=filterByType?RGB(0x9ed4ff):Gold;
+                modeTt.tooltipText=filterMode==0?"当前：稀有度（点击切换到卡牌类型）":
+                    "当前：卡牌类型（点击切换到稀有度）";
+                modeBtn.color=filterMode==1?new Color(.42f,.64f,.88f,.24f):new Color(.86f,.72f,.5f,.13f);
+                var ic=filterMode==1?RGB(0x9ed4ff):Gold;
                 foreach(var seg in modeIcon) seg.color=ic;
-                rarityGroup.SetActive(!filterByType);
-                typeGroup.SetActive(filterByType);
+                rarityGroup.SetActive(filterMode==0);
+                typeGroup.SetActive(filterMode==1);
             });
+            BuildBookmarkRail(ui,Refresh);
             Arrow(16,284,false,-1,()=>{filter.Page--;ShowAlbum();});
             Arrow(874,284,false,1,()=>{filter.Page++;ShowAlbum();});
-            filteredLabel=ui.Text(p,"",22,595,166,26,14,White);
+            filteredLabel=ui.Text(p,"",22,595,214,26,14,White);
+            filteredLabel.enableAutoSizing=true;
+            filteredLabel.fontSizeMin=10;
+            filteredLabel.fontSizeMax=14;
+            filteredLabel.enableWordWrapping=false;
             totalLabel=ui.Text(p,"",240,595,440,26,15,Gold,TextAlignmentOptions.Center,true);
             totalLabel.enableAutoSizing=true;
             totalLabel.fontSizeMin=10;
@@ -405,6 +574,171 @@ namespace DeepSpaceYGO
             totalLabel.enableWordWrapping=false;
             pageLabel=ui.Text(p,"",688,595,209,26,14,White,TextAlignmentOptions.MidlineRight);
             for(int i=0;i<bindPocket.Length;i++) bindPocket[i]=BuildPocket(ui,i);
+        }
+
+        private void BuildBookmarkRail(CardUI ui, Action refresh)
+        {
+            // Mount outside the left binder frame (window left edge at x=-20; tabs embed 4px to x=-16).
+            bookmarkRailRect = Node(spread, -148, 26, 132, 578);
+            bookmarkRailRect.SetAsFirstSibling();
+
+            AlbumBookmarkTab CreateTab(float localY, float height, Action onClick, bool withArt)
+            {
+                var rt = Node(bookmarkRailRect, 14, localY, 118, height);
+                var bg = rt.gameObject.AddComponent<Image>();
+                bg.sprite = BookmarkSprites.Fill;
+                bg.type = Image.Type.Sliced;
+                Click(bg, onClick);
+                rt.gameObject.AddComponent<RectMask2D>();
+
+                Image artImage = null;
+                if (withArt)
+                {
+                    var artRt = (RectTransform)new GameObject("Art", typeof(RectTransform)).transform;
+                    artRt.SetParent(rt, false);
+                    // 108x108 art is 2x of a 54px bookmark; 52x52 keeps the square inside the 54px tab.
+                    artRt.anchorMin = artRt.anchorMax = new Vector2(1f, 0.5f);
+                    artRt.pivot = new Vector2(1f, 0.5f);
+                    artRt.sizeDelta = new Vector2(52f, 52f);
+                    artRt.anchoredPosition = new Vector2(-1f, 0f);
+                    artImage = artRt.gameObject.AddComponent<Image>();
+                    artImage.type = Image.Type.Simple;
+                    artImage.raycastTarget = false;
+                    artImage.preserveAspect = true;
+                    artImage.enabled = false;
+                }
+
+                var borderRt = (RectTransform)new GameObject("Border", typeof(RectTransform)).transform;
+                borderRt.SetParent(rt, false);
+                borderRt.anchorMin = Vector2.zero;
+                borderRt.anchorMax = Vector2.one;
+                borderRt.offsetMin = Vector2.zero;
+                borderRt.offsetMax = Vector2.zero;
+                var border = borderRt.gameObject.AddComponent<Image>();
+                border.sprite = BookmarkSprites.Border;
+                border.type = Image.Type.Sliced;
+                border.raycastTarget = false;
+
+                bool compact = height <= 50f;
+                var title = ui.Text(rt, "", 10, compact ? 4 : 5, 98, compact ? 20 : 22, 13, White, TextAlignmentOptions.MidlineLeft, true);
+                title.enableAutoSizing = true;
+                title.fontSizeMin = 9;
+                title.fontSizeMax = 13;
+                title.enableWordWrapping = false;
+                title.overflowMode = TextOverflowModes.Ellipsis;
+
+                var count = ui.Text(rt, "", 10, compact ? 24 : 27, 98, 18, 11, Muted, TextAlignmentOptions.MidlineLeft, false);
+                count.enableWordWrapping = false;
+
+                var barBg = Box(rt, 10, height - 5f, 98, 2, Color.clear);
+                var barFillRt = (RectTransform)new GameObject("BarFill", typeof(RectTransform)).transform;
+                barFillRt.SetParent(barBg.transform, false);
+                barFillRt.anchorMin = Vector2.zero;
+                barFillRt.anchorMax = new Vector2(0f, 1f);
+                barFillRt.offsetMin = Vector2.zero;
+                barFillRt.offsetMax = Vector2.zero;
+                var barFill = barFillRt.gameObject.AddComponent<Image>();
+                barFill.raycastTarget = false;
+
+                var tab = rt.gameObject.AddComponent<AlbumBookmarkTab>();
+                tab.Target = rt;
+                tab.Bg = bg;
+                tab.Art = artImage;
+                tab.Border = border;
+                tab.TitleText = title;
+                tab.CountText = count;
+                tab.BarBg = barBg;
+                tab.BarFill = barFill;
+                tab.SetBaseX(rt.anchoredPosition.x);
+                return tab;
+            }
+
+            var allTab = CreateTab(4, 50, () => { filter.Archetype = 0; PlayBookmarkSound(); refresh(); }, false);
+            var slotTabs = new AlbumBookmarkTab[BookmarksPerPage];
+            var slotArch = new int[BookmarksPerPage];
+            for (int i = 0; i < BookmarksPerPage; i++)
+            {
+                int slotIdx = i;
+                slotTabs[i] = CreateTab(60 + i * 59, 54, () =>
+                {
+                    int target = slotArch[slotIdx];
+                    if (target <= 0) return;
+                    filter.Archetype = target;
+                    PlayBookmarkSound();
+                    refresh();
+                }, true);
+            }
+
+            // Bottom pager controls at spread y=562..592 (local y=536..566), aligned with tab body x=14..132.
+            var pagerRoot = Node(bookmarkRailRect, 14, 536, 118, 30);
+            Image PagerBtn(float x, int dir, Action onClick)
+            {
+                var rt = Node(pagerRoot, x, 1, 32, 28);
+                var bg = rt.gameObject.AddComponent<Image>();
+                bg.sprite = BookmarkSprites.Pill;
+                bg.type = Image.Type.Sliced;
+                bg.color = new Color32(0x25, 0x29, 0x32, 235);
+                Click(bg, onClick);
+                foreach (int sign in new[] { -1, 1 })
+                {
+                    float cx = 16f + sign * 3.2f;
+                    float cy = 14f;
+                    Box(rt, cx - 4.5f, cy - 1f, 9f, 2f, Gold).rectTransform.localEulerAngles =
+                        new Vector3(0f, 0f, 45f * dir * sign);
+                }
+                return bg;
+            }
+            var prevBtn = PagerBtn(0, -1, () =>
+            {
+                int pages = Math.Max(1, (archetypes.Count + BookmarksPerPage - 1) / BookmarksPerPage);
+                bookmarkPage = (bookmarkPage - 1 + pages) % pages;
+                PlayBookmarkSound();
+                ShowAlbum();
+            });
+            var pagerLabel = ui.Text(pagerRoot, "1/1", 36, 1, 46, 28, 12, RGB(0xEDE6D6), TextAlignmentOptions.Center, true);
+            pagerLabel.enableWordWrapping = false;
+            var nextBtn = PagerBtn(86, 1, () =>
+            {
+                int pages = Math.Max(1, (archetypes.Count + BookmarksPerPage - 1) / BookmarksPerPage);
+                bookmarkPage = (bookmarkPage + 1) % pages;
+                PlayBookmarkSound();
+                ShowAlbum();
+            });
+
+            updateControls.Add(() =>
+            {
+                int count = archetypes.Count;
+                bookmarkRailRect.gameObject.SetActive(count > 0);
+                if (count <= 0) return;
+                int totalPages = Math.Max(1, (count + BookmarksPerPage - 1) / BookmarksPerPage);
+                bookmarkPage = Math.Max(0, Math.Min(bookmarkPage, totalPages - 1));
+                allTab.ApplyState("全部", discovery.Known.Count, pool.Count, filter.Archetype == 0);
+                int start = bookmarkPage * BookmarksPerPage;
+                for (int i = 0; i < BookmarksPerPage; i++)
+                {
+                    int archNum = start + i + 1;
+                    bool visible = archNum <= count;
+                    slotTabs[i].gameObject.SetActive(visible);
+                    if (!visible)
+                    {
+                        slotArch[i] = 0;
+                        continue;
+                    }
+                    slotArch[i] = archNum;
+                    var prog = archetypes.Progress(discovery, archNum);
+                    string archId = archetypes.IdAt(archNum);
+                    slotTabs[i].SetArt(art.BookmarkSprite(archId, false), art.BookmarkSprite(archId, true));
+                    slotTabs[i].ApplyState(prog.Name, prog.Owned, prog.Total, filter.Archetype == archNum);
+                }
+                bool showPager = totalPages > 1;
+                pagerRoot.gameObject.SetActive(showPager);
+                if (showPager)
+                {
+                    pagerLabel.text = $"{bookmarkPage + 1}/{totalPages}";
+                    prevBtn.gameObject.SetActive(true);
+                    nextBtn.gameObject.SetActive(true);
+                }
+            });
         }
 
         private Action<Album.Row> BuildPocket(CardUI ui,int index)
@@ -416,10 +750,9 @@ namespace DeepSpaceYGO
             aura.texture=art.Glow();
             aura.raycastTarget=false;
             var rect=Node(root,0,0,w,h);
-            var face=rect.gameObject.AddComponent<Image>();
-            face.preserveAspect=true;
+            var face=rect.gameObject.AddComponent<RawImage>();
             var missing=ui.Text(rect,"",6,16,w-12,h-32,13,Muted,TextAlignmentOptions.Center);
-            // List sleeves: static foil only — never CardZoomFx / tilt / sheen Update.
+            // Pocket art, tooltip, and click identity are rebound together. Tilt uses the shared card host.
             aura.color=Color.clear;
             aura.gameObject.SetActive(false);
             Box(rect,2,1,w-4,1,new Color(1,1,1,.17f));
@@ -431,36 +764,84 @@ namespace DeepSpaceYGO
             count.raycastTarget=false;
             var tt=rect.gameObject.AddComponent<CustomUITooltipTrigger>();
             var drag=rect.gameObject.AddComponent<BinderCardDragHandler>();
-            drag.OnExtractOne=ExtractOneFromBinder;
+                drag.OnExtractOne=ExtractOneFromBinder;
             drag.OnClickZoom=ShowCardZoom;
-            Album.Row last=null;
+            string boundKey=null;
             return row=>{
                 root.gameObject.SetActive(row!=null);
-                if(row==null) return;
+                if(row==null)
+                {
+                    YgoFoilFx.ReleaseCard(rect);
+                    face.texture=null;
+                    face.material=null;
+                    missing.text="";
+                    count.text="";
+                    tt.tooltipText="";
+                    drag.Card=null;
+                    drag.Count=0;
+                    drag.Picture=null;
+                    boundKey=null;
+                    rect.localEulerAngles=Vector3.zero;
+                    return;
+                }
                 drag.BinderRect=activeAlbumUI.Window.Rect;
-                if(last==row) return;
-                face.sprite=art.FaceSprite(row.Card);
-                face.color=face.sprite!=null?White:Ink;
-                missing.text=face.sprite!=null?"":row.Card.Name;
+                string key=row.StorageKey ?? Album.PrintKey(row.Card);
+                Texture2D picture=null;
+                if(!row.Unresolved && art.FaceLoaded(row.Card)) picture=art.Picture(row.Card);
+                var back=picture==null ? art.CardBack() : null;
+                var shown=picture??back;
+                var host=rect.GetComponent<YgoFoilHost>();
+                bool showing=picture!=null && (face.texture==picture || (host!=null && host.OwnsSource(picture)));
+                if(boundKey==key && showing)
+                {
+                    count.text="×"+row.Count;
+                    tt.tooltipText=row.TooltipText();
+                    drag.Card=row.Unresolved?null:row.Card;
+                    drag.Count=row.Count;
+                    drag.Picture=picture;
+                    return;
+                }
+                YgoFoilFx.ReleaseCard(rect);
+                rect.localEulerAngles=Vector3.zero;
+                var cardPos=rect.localPosition;
+                if(cardPos.z!=0f) rect.localPosition=new Vector3(cardPos.x,cardPos.y,0f);
+                face.material=null;
+                face.texture=shown;
+                face.color=shown!=null?White:Ink;
+                if(row.Unresolved) missing.text=row.FailureReason ?? "无法解析";
+                else if(picture==null) missing.text=art.FaceFailed(row.Card) ? "卡图加载失败" : "";
+                else missing.text="";
                 int rank=CardPool.Rank(row.Card);
-                YgoFoilFx.AttachStatic(rect,rank,w,h);
+                if (!row.Unresolved && picture!=null && rank >= 2) YgoFoilFx.ApplyFoil(rect, rank, w, h, enableTilt: true, finishType: (int)row.Card.Print);
+                else if(!row.Unresolved && picture!=null)
+                {
+                    YgoFoilFx.AttachStatic(rect,rank,w,h);
+                    YgoFoilFx.AttachTilt(rect,w,h);
+                }
                 badgeRoot.SetAsLastSibling();
                 count.text="×"+row.Count;
                 tt.tooltipText=row.TooltipText();
-                drag.Card=row.Card;
+                drag.Card=row.Unresolved?null:row.Card;
                 drag.Count=row.Count;
-                drag.Picture=face.sprite!=null?face.sprite.texture:null;
-                last=row;
+                drag.Picture=picture;
+                boundKey=key;
             };
         }
 
         internal void ShowCardZoom(Card card)
         {
-            if (card == null || CustomUIManager.Instance == null) return;
+            if (card == null || card.Unresolved || CustomUIManager.Instance == null) return;
             ClosePreview();
-            zoomOverlay = CardUI.CreateOverlay(art, "TCG_ZoomOverlay", 520, 740, 880, 0.72f, () => zoomOverlay = null, ClosePreview);
+            var albumRect = activeAlbumUI?.Window?.Rect;
+            var albumCanvas = albumRect != null ? CardUI.EffectiveCanvas(albumRect) : null;
+            var albumRoot = albumCanvas != null ? albumCanvas.rootCanvas : null;
+            Transform hostLayer = albumRoot != null ? albumRoot.transform : null;
+            int zoomOrder = albumCanvas != null ? Mathf.Max(880, albumCanvas.sortingOrder + 80) : 880;
+            zoomOverlay = CardUI.CreateOverlay(art, "TCG_ZoomOverlay", 520, 740, zoomOrder, 0.72f, () => zoomOverlay = null, ClosePreview, hostLayer);
             if (zoomOverlay == null) return;
             var rootRt = (RectTransform)zoomOverlay.OverlayRoot.transform;
+            // The click that opens zoom also brings the album forward. Keep the zoom canvas above it.
+            RaiseZoomAboveAlbum();
             Canvas.ForceUpdateCanvases();
             float screenH = rootRt.rect.height > 100f ? rootRt.rect.height : Screen.height;
             float targetH = Mathf.Clamp(screenH * 0.78f, 520f, 940f);
@@ -510,8 +891,8 @@ namespace DeepSpaceYGO
             fx.Rank = rank;
             fx.OnEscape = ClosePreview;
             if(rank>=2) fx.Illuminate(art.Glow());
-            // Full craft foil + hover tilt only on zoom preview.
-            YgoFoilFx.ApplyFoil(cardRect, rank, targetW, targetH, enableTilt: true, finishType: (int)card.ActiveFinish);
+            // Same rigid tilt for every rarity. Foil craft stays on Rank 1 and above.
+            YgoFoilFx.ApplyFoil(cardRect, rank, targetW, targetH, enableTilt: true, finishType: (int)card.Print);
         }
     }
 
@@ -522,10 +903,10 @@ namespace DeepSpaceYGO
         public float CardWidth, CardHeight;
         public int Rank;
         public Action OnEscape;
-        private float age, tiltX, tiltY, hover;
+        private float age;
         private static readonly Color[] Lights = {
-            RGB(0xdcecff), RGB(0xdcecff), RGB(0x63dfff), RGB(0xad62ff),
-            RGB(0x38f2e6), RGB(0xff972b), White, RGB(0xffd324)
+            RGB(0xdcecff), RGB(0xdcecff), RGB(0x63dfff), RGB(0xf0c85a),
+            RGB(0xd4a056), RGB(0xd7e4f4), White, RGB(0xffd324)
         };
         RawImage[] sparks,halo;
         RawImage wash;
@@ -576,7 +957,7 @@ namespace DeepSpaceYGO
             for(int i=0;i<halo.Length;i++)
             {
                 float phase=i/(float)halo.Length;
-                var c=Rank==6?Color.HSVToRGB(Mathf.Repeat(phase+age*.17f,1),.85f,1):hue;
+                var c=Rank==6?Color.Lerp(RGB(0xb91c1c), RGB(0xdbe4ee), 0.22f+0.18f*Mathf.Sin(phase*6.28f+age)):hue;
                 c.a=(Rank==2?.10f:Rank==7?.27f:.20f)*(.4f+.6f*breath);
                 halo[i].color=c;
             }
@@ -601,7 +982,7 @@ namespace DeepSpaceYGO
                     alpha*=Mathf.Pow(flick,6);
                     var cross=sparks[i].transform.GetChild(0).GetComponent<RawImage>();
                     cross.rectTransform.sizeDelta=new Vector2(h,w);
-                    cross.color=new Color(.96f,.84f,1,alpha);
+                    cross.color=new Color(1f,.86f,.38f,alpha);
                 }
                 if(Rank==4)
                 {
@@ -613,7 +994,7 @@ namespace DeepSpaceYGO
                 if(Rank==5) { h*=1.8f; w*=.67f; angle=17*Mathf.Cos(seed+age); }
                 if(Rank==6)
                 {
-                    c=Color.HSVToRGB(Mathf.Repeat(i*.23f+age*.32f,1),.68f,1);
+                    c=Color.Lerp(RGB(0xd31f28), RGB(0xe8eef5), (i%3==0)?0.72f:0.18f);
                     angle=45+Mathf.Floor(i%3)*60; w*=.66f; h*=2.6f;
                     alpha*=flick;
                 }
@@ -634,6 +1015,11 @@ namespace DeepSpaceYGO
             }
         }
 
+        private void LateUpdate()
+        {
+            Entry.Active?.RaiseZoomAboveAlbum();
+        }
+
         private void Update()
         {
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -641,46 +1027,12 @@ namespace DeepSpaceYGO
                 OnEscape?.Invoke();
                 return;
             }
-            if (Rank == 0)
-            {
-                float dt = Time.unscaledDeltaTime;
-                var rt = transform as RectTransform;
-                bool over = false;
-                if (rt != null)
-                {
-                    var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
-                    Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, Input.mousePosition, cam, out var local))
-                    {
-                        var rect = rt.rect;
-                        over = rect.Contains(local);
-                        if (over)
-                        {
-                            float nx = Mathf.Clamp((local.x - rect.center.x) / Math.Max(1f, rect.width), -0.5f, 0.5f);
-                            float ny = Mathf.Clamp((local.y - rect.center.y) / Math.Max(1f, rect.height), -0.5f, 0.5f);
-                            tiltX = Mathf.Lerp(tiltX, nx * 2f, 1f - Mathf.Exp(-10f * dt));
-                            tiltY = Mathf.Lerp(tiltY, ny * 2f, 1f - Mathf.Exp(-10f * dt));
-                        }
-                    }
-                }
-                hover = Mathf.MoveTowards(hover, over ? 1f : 0f, dt * 5.5f);
-                if (!over)
-                {
-                    tiltX = Mathf.Lerp(tiltX, 0f, 1f - Mathf.Exp(-8f * dt));
-                    tiltY = Mathf.Lerp(tiltY, 0f, 1f - Mathf.Exp(-8f * dt));
-                }
-                tiltX = Mathf.Clamp(tiltX, -1f, 1f);
-                tiltY = Mathf.Clamp(tiltY, -1f, 1f);
-                if (rt != null)
-                {
-                    float tip = 7f * hover;
-                    rt.localEulerAngles = new Vector3(-tiltY * tip, tiltX * tip, -tiltX * tip * 0.35f);
-                }
-            }
             if (Rank < 2) return;
             age += Time.unscaledDeltaTime;
             int idx = Math.Max(0, Math.Min(Lights.Length - 1, Rank));
-            Color c = idx == 6 ? Color.HSVToRGB((age * 0.35f) % 1f, 0.72f, 1f) : Lights[idx];
+            Color c = Rank == 6
+                ? Color.Lerp(RGB(0xc41e24), RGB(0xe8eef6), 0.28f + 0.22f * Mathf.Sin(age * 1.4f))
+                : Lights[idx];
             if(sparks!=null) AnimateDust(c);
             if (Aura != null)
             {

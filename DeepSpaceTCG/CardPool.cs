@@ -32,6 +32,22 @@ namespace DeepSpaceTCG
         }
 
         public override string ToString() => $"{Rarity} {Name}({Type})";
+
+        // Display-only stand-in. Never inserted into CardPool and never written back to storage.
+        internal static Card CreateUnresolved(string cardId, string reason)
+        {
+            string id = string.IsNullOrEmpty(cardId) ? "?" : cardId;
+            string label = string.IsNullOrEmpty(reason) ? id : reason;
+            return new Card(new[] { id, label, "", "", "0", "0", "", label }, 0).MarkUnresolved();
+        }
+
+        internal bool Unresolved { get; private set; }
+
+        internal Card MarkUnresolved()
+        {
+            Unresolved = true;
+            return this;
+        }
     }
 
     internal sealed class CardPool
@@ -51,7 +67,7 @@ namespace DeepSpaceTCG
         public int Count => cardsByIndex.Count;
         private readonly Dictionary<string,Card> byId=new Dictionary<string,Card>(StringComparer.Ordinal);
         public Card Find(string id) => id!=null && byId.TryGetValue(id,out var card)?card:null;
-        public static int Rank(Card card) => Array.IndexOf(Grades, card.Rarity);
+        public static int Rank(Card card) => card == null ? -1 : Array.IndexOf(Grades, card.Rarity);
 
         private static string[] Lines(string csv, string file, string header)
         {
@@ -299,6 +315,13 @@ namespace DeepSpaceTCG
             }
             long difference=Value(second)-Value(first);
             return (luck>0 ? difference>0 : difference<0) ? second : first;
+        }
+
+        public Card[] DrawSrPack(Random random)
+        {
+            var pack = Draw(random);
+            pack[4] = DrawGrade(Array.IndexOf(Grades, "SR"), random);
+            return pack;
         }
 
         public Card[] Draw(Random random, double[] highMultipliers = null)

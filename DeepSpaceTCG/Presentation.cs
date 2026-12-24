@@ -45,6 +45,39 @@ namespace DeepSpaceTCG
             static bool Custom() => AllowTooltip;
         }
         private int resultClosedFrame = -1;
+        internal bool openingAwaitLeftRelease;
+        internal int binderDragFrame = -1;
+
+        internal bool OpeningShowActive => playing != null && !playing.Closed;
+
+        // Result tray, close frame, and the leftover Mouse0 gesture after the tray is gone.
+        internal bool OpeningPointerLocked =>
+            OpeningShowActive || Time.frameCount <= resultClosedFrame || openingAwaitLeftRelease;
+
+        internal static bool DragBlocksOpen(bool dragging, int frame, int dragFrame) =>
+            dragging || frame <= dragFrame;
+
+        internal bool BinderDragBlocksOpen() =>
+            DragBlocksOpen(ItemMouseDragHandler.current?.IsDraggingItem == true,
+                Time.frameCount, binderDragFrame);
+
+        internal static bool OpeningLeftGestureLive(bool mouse0Held, bool mouse0Up, bool mouse0Pressed, bool mouse0Released) =>
+            mouse0Held || mouse0Up || mouse0Pressed || mouse0Released;
+
+        internal static bool KeepOpeningLeftReleaseGuard(
+            bool armed, bool mouse0Held, bool mouse0Up, bool mouse0Pressed, bool mouse0Released) =>
+            armed && OpeningLeftGestureLive(mouse0Held, mouse0Up, mouse0Pressed, mouse0Released);
+
+        internal void ArmOpeningLeftReleaseGuard() => openingAwaitLeftRelease = true;
+
+        internal void ConsumeOpeningLeftGesture(ISet<KeyCode> pressed, ISet<KeyCode> released)
+        {
+            if (!openingAwaitLeftRelease) return;
+            bool pressed0 = pressed != null && pressed.Contains(KeyCode.Mouse0);
+            bool released0 = released != null && released.Contains(KeyCode.Mouse0);
+            openingAwaitLeftRelease = KeepOpeningLeftReleaseGuard(
+                true, Input.GetMouseButton(0), Input.GetMouseButtonUp(0), pressed0, released0);
+        }
 
         internal static void BlockResultLeftClick(ISet<KeyCode> pressed, ISet<KeyCode> released)
         {
@@ -60,8 +93,9 @@ namespace DeepSpaceTCG
             private static void Postfix(ISet<KeyCode> ___tempKeysPressed, ISet<KeyCode> ___tempKeysReleased)
             {
                 var owner = Active;
-                if (owner == null || (!(owner.playing is TearShow show && show.ResultVisible) &&
-                    owner.resultClosedFrame != Time.frameCount)) return;
+                if (owner == null) return;
+                owner.ConsumeOpeningLeftGesture(___tempKeysPressed, ___tempKeysReleased);
+                if (!owner.OpeningPointerLocked) return;
                 BlockResultLeftClick(___tempKeysPressed, ___tempKeysReleased);
             }
         }
@@ -70,7 +104,9 @@ namespace DeepSpaceTCG
 
         private void TickPresentation()
         {
-            if (playing == null) { LoadNextPocket(); return; }
+            // Album faces use their own queue. Pack opening must not freeze pocket art.
+            LoadNextPocket();
+            if (playing == null) return;
             if (playing.Closed) { playing.Dispose(); playing = null; return; }
             playing.Tick(Time.unscaledDeltaTime);
         }
@@ -150,6 +186,7 @@ namespace DeepSpaceTCG
             string skin = pack != null ? GetPackSkin(pack) : StarArt.PackSkins[random.Next(StarArt.PackSkins.Length)];
             playing?.Dispose();
             var next = new TearShow(this, pack, skin, demo);
+            if (next.Closed) return;
             playing = next;
             next.Show();
         }

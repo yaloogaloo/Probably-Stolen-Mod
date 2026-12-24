@@ -69,7 +69,22 @@ namespace FoilWorkbench
                     {
                         render.Init(q);
                         result=render.info;
-                        if(q.suite)
+                        if(q.motion)
+                        {
+                            float[] times={0f,0.55f,1.10f,1.65f};
+                            for(int i=0;i<times.Length;i++)
+                            {
+                                render.SetTime(times[i]);
+                                render.Save("rest-t"+i,Vector2.zero);
+                            }
+                            render.SetTime(1.10f);
+                            render.Save("tilt",new Vector2(q.x,q.y));
+                            render.SetTime(0.35f);
+                            render.Save("combo-a",new Vector2(q.x*0.45f,q.y*0.20f));
+                            render.SetTime(1.40f);
+                            render.Save("combo-b",new Vector2(q.x,q.y));
+                        }
+                        else if(q.suite)
                         {
                             render.Save("center",Vector2.zero);
                             render.Save("horizontal",new Vector2(q.x,0));

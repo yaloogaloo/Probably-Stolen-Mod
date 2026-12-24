@@ -27,6 +27,15 @@ namespace DeepSpaceYGO
             public float RestMix;
         }
 
+        internal struct EnhanceTune
+        {
+            public float MicroSparkleStrength;
+            public float MicroSparkleDensity;
+            public float MetallicFlecksStrength;
+            public float PearlescentStrength;
+            public float EdgeSpecularStrength;
+        }
+
         public bool Enabled = true;
         public float TiltSensitivity = 1f;
         public float Rank1NameStrength = 1f;
@@ -36,6 +45,13 @@ namespace DeepSpaceYGO
         public RankTune Rank5;
         public RankTune Rank6;
         public RankTune Rank7;
+
+        public bool EnhancementEnabled = false;
+        public EnhanceTune Rank3Enh;
+        public EnhanceTune Rank4Enh;
+        public EnhanceTune Rank5Enh;
+        public EnhanceTune Rank6Enh;
+        public EnhanceTune Rank7Enh;
 
         FoilTuning() { }
 
@@ -98,6 +114,47 @@ namespace DeepSpaceYGO
                     V4Direction = 1.0f,
                     V4Coupling = 1.0f,
                     RestMix = 0.44f
+                },
+                EnhancementEnabled = false,
+                Rank3Enh = new EnhanceTune
+                {
+                    MicroSparkleStrength = 0.22f,
+                    MicroSparkleDensity = 0.85f,
+                    MetallicFlecksStrength = 0.18f,
+                    PearlescentStrength = 0.16f,
+                    EdgeSpecularStrength = 0.22f
+                },
+                Rank4Enh = new EnhanceTune
+                {
+                    MicroSparkleStrength = 0.28f,
+                    MicroSparkleDensity = 0.90f,
+                    MetallicFlecksStrength = 0.26f,
+                    PearlescentStrength = 0.20f,
+                    EdgeSpecularStrength = 0.28f
+                },
+                Rank5Enh = new EnhanceTune
+                {
+                    MicroSparkleStrength = 0.52f,
+                    MicroSparkleDensity = 1.05f,
+                    MetallicFlecksStrength = 0.40f,
+                    PearlescentStrength = 0.32f,
+                    EdgeSpecularStrength = 0.40f
+                },
+                Rank6Enh = new EnhanceTune
+                {
+                    MicroSparkleStrength = 0.68f,
+                    MicroSparkleDensity = 1.15f,
+                    MetallicFlecksStrength = 0.52f,
+                    PearlescentStrength = 0.38f,
+                    EdgeSpecularStrength = 0.54f
+                },
+                Rank7Enh = new EnhanceTune
+                {
+                    MicroSparkleStrength = 0.82f,
+                    MicroSparkleDensity = 1.20f,
+                    MetallicFlecksStrength = 0.62f,
+                    PearlescentStrength = 0.44f,
+                    EdgeSpecularStrength = 0.70f
                 }
             };
         }
@@ -107,6 +164,16 @@ namespace DeepSpaceYGO
             if (rank == 5) return Rank5;
             if (rank == 6) return Rank6;
             if (rank >= 7) return Rank7;
+            return default;
+        }
+
+        public EnhanceTune EnhanceForRank(int rank)
+        {
+            if (rank == 3) return Rank3Enh;
+            if (rank == 4) return Rank4Enh;
+            if (rank == 5) return Rank5Enh;
+            if (rank == 6) return Rank6Enh;
+            if (rank >= 7) return Rank7Enh;
             return default;
         }
 
@@ -121,6 +188,12 @@ namespace DeepSpaceYGO
             Rank5 = d.Rank5;
             Rank6 = d.Rank6;
             Rank7 = d.Rank7;
+            EnhancementEnabled = d.EnhancementEnabled;
+            Rank3Enh = d.Rank3Enh;
+            Rank4Enh = d.Rank4Enh;
+            Rank5Enh = d.Rank5Enh;
+            Rank6Enh = d.Rank6Enh;
+            Rank7Enh = d.Rank7Enh;
             if (string.IsNullOrWhiteSpace(json))
                 throw new FormatException("missing or empty foil_tuning.json");
 
@@ -155,6 +228,35 @@ namespace DeepSpaceYGO
 
             if (root["rank7_25th"] is JObject r7) Rank7 = ReadRank(r7, "rank7_25th", Rank7);
             else if (root["rank7_25th"] != null) throw new FormatException("rank7_25th must be an object");
+
+            if (root["enhancement"] is JObject enh)
+            {
+                if (enh["enabled"] != null)
+                    EnhancementEnabled = ReadBool(enh, "enabled");
+                if (enh["rank3_ur"] is JObject e3) Rank3Enh = ReadEnhance(e3, "enhancement.rank3_ur", Rank3Enh);
+                else if (enh["rank3_ur"] != null) throw new FormatException("enhancement.rank3_ur must be an object");
+                if (enh["rank4_utr"] is JObject e4) Rank4Enh = ReadEnhance(e4, "enhancement.rank4_utr", Rank4Enh);
+                else if (enh["rank4_utr"] != null) throw new FormatException("enhancement.rank4_utr must be an object");
+                if (enh["rank5_ser"] is JObject e5) Rank5Enh = ReadEnhance(e5, "enhancement.rank5_ser", Rank5Enh);
+                else if (enh["rank5_ser"] != null) throw new FormatException("enhancement.rank5_ser must be an object");
+                if (enh["rank6_20th"] is JObject e6) Rank6Enh = ReadEnhance(e6, "enhancement.rank6_20th", Rank6Enh);
+                else if (enh["rank6_20th"] != null) throw new FormatException("enhancement.rank6_20th must be an object");
+                if (enh["rank7_25th"] is JObject e7) Rank7Enh = ReadEnhance(e7, "enhancement.rank7_25th", Rank7Enh);
+                else if (enh["rank7_25th"] != null) throw new FormatException("enhancement.rank7_25th must be an object");
+            }
+            else if (root["enhancement"] != null)
+                throw new FormatException("enhancement must be an object");
+        }
+
+        static EnhanceTune ReadEnhance(JObject o, string path, EnhanceTune fallback)
+        {
+            var e = fallback;
+            e.MicroSparkleStrength = OptFloat(o, path, "microSparkleStrength", e.MicroSparkleStrength, 0f, 2f);
+            e.MicroSparkleDensity = OptFloat(o, path, "microSparkleDensity", e.MicroSparkleDensity, 0.2f, 2.5f);
+            e.MetallicFlecksStrength = OptFloat(o, path, "metallicFlecksStrength", e.MetallicFlecksStrength, 0f, 2f);
+            e.PearlescentStrength = OptFloat(o, path, "pearlescentStrength", e.PearlescentStrength, 0f, 2f);
+            e.EdgeSpecularStrength = OptFloat(o, path, "edgeSpecularStrength", e.EdgeSpecularStrength, 0f, 2f);
+            return e;
         }
 
         static RankTune ReadRank(JObject o, string path, RankTune fallback)

@@ -134,7 +134,9 @@ namespace DeepSpaceYGO
             if(inv.handler==null || inv.inventoryShape==null) return null;
             if(inv!=store.stashHolderElement && inv!=store.invElement && inv!=store.frontInvinvElement &&
                inv!=store.backInvinvElement && inv!=store.backInvinvElementCounter &&
-               inv!=store.showcaseElement && Entry.Active?.IsDeckGrid(inv)!=true && inv.GetParentItem()==null) return null;
+               inv!=store.showcaseElement && !ReferenceEquals(inv, store.trashInvElement) &&
+               !ReferenceEquals(inv, store.trashcanInvElement) &&
+               Entry.Active?.IsDeckGrid(inv)!=true && inv.GetParentItem()==null) return null;
             var rt=inv.rectTransform;
             var canvas=rt.GetComponentInParent<Canvas>().rootCanvas;
             var cam=canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:canvas.worldCamera;

@@ -2,10 +2,70 @@ using DeepSpaceYGO;
 using System.Xml.Linq;
 
 var package = Path.Combine("package", "deep_space_ygo");
+string Read(string name) => File.ReadAllText(Path.Combine(package, "Data", name + ".csv"));
+if (args.Contains("--lucky"))
+{
+    RunLuckyGiftTests();
+    RunLuckyMilestoneTests();
+    return;
+}
+if (args.Contains("--milestone"))
+{
+    RunLuckyMilestoneTests();
+    return;
+}
+if (args.Contains("--phase2"))
+{
+    RunPhase2Tests(package, Read);
+    return;
+}
+if (args.Contains("--economy"))
+{
+    EconomyTests.Run(Path.Combine("..", "package", "deep_space_ygo", "Data"));
+    return;
+}
+if (args.Contains("--album-render"))
+{
+    RunAlbumRenderTests(package, Read);
+    return;
+}
+if (args.Contains("--print"))
+{
+    var printPool = new CardPool(Read("cards"), Read("slots"));
+    var printMarket = new Market(Read("market"));
+    PrintIssue.Load(File.ReadAllText(Path.Combine(package, "Data", "print_variants.csv")));
+    Check(Math.Abs(PrintIssue.Chance - 0.10f) < 0.0001f, "print chance configured");
+    var printBlue = printPool.Find("ygo_001").AsPrinted(5);
+    Check(Album.PrintKey(printBlue) == "ygo_001@5", "standard print key stays legacy");
+    var printOldKey = Album.ResolveKey(printPool, "ygo_001@5");
+    Check(printOldKey != null && printOldKey.Print == PrintKind.Standard && printOldKey.DisplayRarity == "银碎", "old save key is standard");
+    var printHolo = printBlue.WithPrint(PrintKind.Holographic);
+    Check(Album.PrintKey(printHolo) == "ygo_001@5@H" && printHolo.DisplayRarity == "银碎 · 全息", "holo identity");
+    Check(Album.ResolveKey(printPool, "ygo_001@5@H").Print == PrintKind.Holographic, "holo key restores");
+    var printAlbum = new Album();
+    printAlbum.AddStored(printBlue, 1);
+    printAlbum.AddStored(printHolo, 1);
+    Check(printAlbum.StoredCount(printBlue) == 1 && printAlbum.StoredCount(printHolo) == 1 && printAlbum.TotalStored == 2, "standard and special do not merge");
+    int printStandardPrice = printMarket.Price(printBlue, 10000);
+    int printHoloPrice = printMarket.Price(printHolo, 10000);
+    Check(printHoloPrice == (int)Math.Round(printStandardPrice * 1.25) && printBlue.BasePrice == printHolo.BasePrice, "holo premium once");
+    var printMiss = printPool.Find("ygo_003").AsPrinted(5);
+    Check(PrintIssue.Assign(printMiss, new AlwaysHit()).Print == PrintKind.Standard, "non-list card stays standard");
+    var printForced = PrintIssue.Assign(printBlue, new AlwaysHit());
+    Check(printForced.Print == PrintKind.Holographic, "eligible card can roll special");
+    Check(PrintIssue.Assign(printForced, new AlwaysHit()).Print == PrintKind.Holographic, "existing special is not rerolled");
+    var printRainbow = printPool.Find("ygo_001").AsPrinted(6).WithPrint(PrintKind.Rainbow);
+    var printStar = printPool.Find("ygo_001").AsPrinted(7).WithPrint(PrintKind.Starlight);
+    Check(printMarket.Price(printRainbow, 10000) == (int)Math.Round(printMarket.Price(printPool.Find("ygo_001").AsPrinted(6), 10000) * 1.30), "rainbow premium once");
+    Check(printMarket.Price(printStar, 10000) == (int)Math.Round(printMarket.Price(printPool.Find("ygo_001").AsPrinted(7), 10000) * 1.35), "star premium once");
+    printAlbum.RestoreStored("ygo_001@5=2\nygo_001@5@H=1");
+    Check(printAlbum.StoredCount(printBlue) == 2 && printAlbum.StoredCount(printHolo) == 1, "stored keys survive reload");
+    Console.WriteLine("PASS: print identity, old-save standard, issuance gate, single premium");
+    return;
+}
 var manifest = XDocument.Load(Path.Combine(package, "manifest.xml"));
 var dll = manifest.Descendants("Assembly").Single().Value;
 Check(File.Exists(Path.Combine(package, dll)), "DLL missing");
-string Read(string name) => File.ReadAllText(Path.Combine(package, "Data", name + ".csv"));
 string cards = Read("cards"), slots = Read("slots");
 var pool = new CardPool(cards, slots);
 var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
@@ -140,10 +200,15 @@ for (int day = 1; day <= 365; day++)
             Role.Duelist => v.stock.Length == 5 && v.stock.All(s => s.StartsWith(Market.Prefix)),
             Role.Citizen => v.budget is >= 150 and <= 500,
             Role.Collector => v.budget is >= 2000 and <= 4500,
+            Role.Yugi => v.budget is >= 500 and <= 1500,
+            Role.Kaiba => v.budget is >= 1200 and <= 3000,
             _ => v.budget is >= 500 and <= 1500
         }, "stock or budget");
-        if (!v.Seller) Check(v.OfferPercent(null, Status.Banned) == 100 &&
+        if (!v.Seller && v.role != Role.Kaiba && v.role != Role.Bankrupt && v.role != Role.Yugi)
+            Check(v.OfferPercent(null, Status.Banned) == 100 &&
             (v.OfferPercent(ur, Status.Banned) != 0) == (v.role == Role.Collector), "buyer policy");
+        if (v.role == Role.Yugi)
+            Check(v.OfferPercent(null, Status.Banned) == 0 && v.OfferPercent(ur, Status.Banned) == 0, "yugi ban policy");
     }
 }
 var plans=Enumerable.Range(1,10000).Select(day=>Agenda.Plan(day,12345,pool)).ToArray();
@@ -162,7 +227,7 @@ foreach(var y in pool.Decks.Where(d=>d!=x))
     for(int attempt=0;attempt<20;attempt++)
     {
         var w=new Week{order=new[]{0,1,2,3},players=new[]{new Player{deck=x.core_cards},null,null,new Player{deck=y.core_cards}}};
-        w.AssignTrends(pool,pairRng);
+        w.AssignTrends(pool,pairRng,ArchetypeCatalog.Empty,null);
         CheckBoard(w);
         Check(w.banned.Concat(w.hot).All(x.core_cards.Contains) && w.cold.All(y.core_cards.Contains),"deck origin");
     }
@@ -506,6 +571,28 @@ for(int peak=0;peak<8;peak++)
     Check(Seal.Peak(five)==peak,"peak rarity");
 }
 Console.WriteLine("PASS: UR weights, 5012 holdings, unlock persistence, filters, 8 sort modes, seal/skip/8 peak grades");
+PrintIssue.Load(File.ReadAllText(Path.Combine(package, "Data", "print_variants.csv")));
+Check(Math.Abs(PrintIssue.Chance - 0.10f) < 0.0001f, "print chance configured");
+var blue = pool.Find("ygo_001").AsPrinted(5);
+Check(Album.PrintKey(blue) == "ygo_001@5", "standard print key stays legacy");
+var oldKey = Album.ResolveKey(pool, "ygo_001@5");
+Check(oldKey != null && oldKey.Print == PrintKind.Standard && oldKey.DisplayRarity == "银碎", "old save key is standard");
+var holo = blue.WithPrint(PrintKind.Holographic);
+Check(Album.PrintKey(holo) == "ygo_001@5@H" && holo.DisplayRarity == "银碎 · 全息", "holo identity");
+Check(Album.ResolveKey(pool, "ygo_001@5@H").Print == PrintKind.Holographic, "holo key restores");
+var albumPrint = new Album();
+albumPrint.AddStored(blue, 1);
+albumPrint.AddStored(holo, 1);
+Check(albumPrint.StoredCount(blue) == 1 && albumPrint.StoredCount(holo) == 1 && albumPrint.TotalStored == 2, "standard and special do not merge");
+int standardPrice = market.Price(blue, 10000);
+int holoPrice = market.Price(holo, 10000);
+Check(holoPrice == (int)Math.Round(standardPrice * 1.25) && blue.BasePrice == holo.BasePrice, "holo premium once");
+var miss = pool.Find("ygo_003").AsPrinted(5);
+Check(PrintIssue.Assign(miss, new AlwaysHit()).Print == PrintKind.Standard, "non-list card stays standard");
+var forcedHolo = PrintIssue.Assign(blue, new AlwaysHit());
+Check(forcedHolo.Print == PrintKind.Holographic, "eligible card can roll special");
+Check(PrintIssue.Assign(forcedHolo, new AlwaysHit()).Print == PrintKind.Holographic, "existing special is not rerolled");
+Console.WriteLine("PASS: print identity, old-save standard, issuance gate, single premium");
 bool testing=Acceptance.Enabled(Read("dev_test"));
 Check(!testing && Acceptance.Price(testing,market.PackPrice)==100,"release");
 Check(!Acceptance.Enabled(null) && !Acceptance.Enabled("temp_test_mode\r\nfalse") &&
@@ -524,23 +611,29 @@ Check(Intro.AlreadyReceived(3,false,false) && Intro.AlreadyReceived(0,false,true
     Intro.AlreadyReceived(0,true,false) && !Intro.AlreadyReceived(2,false,false),"legacy intro markers");
 foreach(bool bagHasRoom in new[]{true,false})
 foreach(bool noteHasRoom in new[]{true,false})
+foreach(bool luckyHasRoom in new[]{true,false})
 {
-    bool gotBook=false,gotNote=false;
-    int books=0,notes=0;
-    void Attempt(bool started,bool freeBook,bool freeNote)
+    bool gotBook=false,gotNote=false,gotLucky=false;
+    int books=0,notes=0,luckies=0;
+    void Attempt(bool started,bool freeBook,bool freeNote,bool freeLucky)
     {
-        Intro.Deliver(started,Intro.Complete(started,gotBook,gotNote),gotBook,gotNote,
-            ()=>freeBook,()=>{books++;gotBook=true;},()=>freeNote,()=>{notes++;gotNote=true;});
+        Intro.Deliver(started,Intro.Complete(started,gotBook,gotNote,gotLucky),gotBook,gotNote,
+            ()=>freeBook,()=>{books++;gotBook=true;},()=>freeNote,()=>{notes++;gotNote=true;},
+            ()=>freeLucky,()=>{luckies++;gotLucky=true;},gotLucky);
     }
-    Attempt(false,true,true);
-    Check(books==0 && notes==0,"no startup gift");
-    Attempt(true,bagHasRoom,noteHasRoom);
-    Check(gotBook==bagHasRoom && gotNote==noteHasRoom && Intro.Complete(true,gotBook,gotNote)==(bagHasRoom && noteHasRoom),"pending handover");
-    Attempt(true,true,true);
-    Attempt(true,true,true);
-    Check(books==1 && notes==1,"each gift once after retry");
+    Attempt(false,true,true,true);
+    Check(books==0 && notes==0 && luckies==0,"no startup gift");
+    Attempt(true,bagHasRoom,noteHasRoom,luckyHasRoom);
+    Check(gotBook==bagHasRoom && gotNote==noteHasRoom && gotLucky==luckyHasRoom &&
+        Intro.Complete(true,gotBook,gotNote,gotLucky)==(bagHasRoom && noteHasRoom && luckyHasRoom),"pending handover");
+    Attempt(true,true,true,true);
+    Attempt(true,true,true,true);
+    Check(books==1 && notes==1 && luckies==1,"each gift once after retry");
 }
-Console.WriteLine("PASS: day-one gate, migrated saves, no initial delivery, 4 capacity cases, retry and replay");
+Check(Market.LuckyCard=="deep_space_ygo.lucky_card" &&
+    !Market.LuckyCard.StartsWith(Market.Prefix,StringComparison.Ordinal) &&
+    Market.LuckyCard!=Market.Pack,"lucky card is not a YGO card id");
+Console.WriteLine("PASS: day-one gate, migrated saves, no initial delivery, 8 capacity cases, retry and replay");
 var plan1=Agenda.Plan(1,42,preview);
 var stock=plan1.visits.Single(v=>v.role==Role.Merchant).stock;
 Check(stock.Length==6 && stock.All(k=>k==Market.Pack),"day one stock");
@@ -570,9 +663,509 @@ var wide=CardImages.Fit(200,100,120,160);
 Check(Math.Abs(portrait.width-80)<.001 && Math.Abs(portrait.height-160)<.001 &&
     Math.Abs(wide.width-120)<.001 && Math.Abs(wide.height-60)<.001,"fit");
 Console.WriteLine("PASS: mentor gift > merchant > 100 Credit pack > album, gift retry/replay, test/release odds, 531 image paths, overrides and fallback");
+RunLuckyMilestoneTests();
+RunPhase2Tests(package, Read);
+static void RunPhase2Tests(string package, Func<string, string> Read)
+{
+    string miniSlots = string.Join("\n", new[]
+    {
+        "slot,平卡,银字,面闪,金闪,浮雕,银碎,红碎,金碎",
+        "1,8000,2000,0,0,0,0,0,0",
+        "2,8000,2000,0,0,0,0,0,0",
+        "3,8000,2000,0,0,0,0,0,0",
+        "4,0,0,5000,5000,0,0,0,0",
+        "5,0,0,0,0,2500,2500,2500,2500"
+    });
+    string csv11 = string.Join("\n", new[]
+    {
+        "id,name,type,rarity,base_price,weight,texture_path,description,allowed_ranks,card_type,setcodes",
+        "t_001,珠泪哀歌族·梅洛,暗,平卡,10,100,Textures/cards/t_001.jpg,效果说明,含逗号,0|1|5,效果,0x181",
+        "t_002,珠泪哀歌族·水仙女人鱼,暗,银字,35,100,Textures/cards/t_002.jpg,融合怪兽,1|2|6,融合,0x181|385",
+        "t_003,青眼白龙,光,面闪,80,100,Textures/cards/t_003.jpg,传说之龙,0|2|7,通常,0xdd",
+        "t_004,黑魔术师,暗,金闪,220,100,Textures/cards/t_004.jpg,魔法师,3,通常,",
+        "t_005,白银城迷宫,魔,浮雕,900,100,Textures/cards/t_005.jpg,场地魔法,4,魔法,0x17e",
+        "t_006,无限泡影,罠,银碎,3500,100,Textures/cards/t_006.jpg,陷阱卡,5,陷阱,0",
+        "t_007,灰流丽,炎,红碎,18000,100,Textures/cards/t_007.jpg,手坑,6,效果,",
+        "t_008,增殖的G,地,金碎,28000,100,Textures/cards/t_008.jpg,抽卡,7,效果,"
+    });
+    var p11 = new CardPool(csv11, miniSlots);
+    Check(p11.Count == 8, "11-col count");
+    Check(p11.Find("t_001").Description == "效果说明,含逗号" && p11.Find("t_001").Category == "效果" &&
+          p11.Find("t_001").Setcodes.SequenceEqual(new[] { 0x181 }), "11-col hex + comma desc");
+    Check(p11.Find("t_002").Setcodes.SequenceEqual(new[] { 0x181, 385 }), "11-col multi setcodes");
+    Check(p11.Find("t_004").Setcodes.Length == 0 && p11.Find("t_006").Setcodes.Length == 0, "11-col empty/zero setcode");
+
+    string archJson = """
+    {
+      "archetypes": [
+        { "id": "tear", "name": "珠泪哀歌族", "setcodes": [385], "card_ids": ["t_001", "t_002"], "exclude_keywords": [] },
+        { "id": "be", "name": "青眼", "setcodes": [221], "card_ids": [], "name_keywords": [], "desc_keywords": [], "exclude_keywords": [] }
+      ]
+    }
+    """;
+    var cat = ArchetypeCatalog.Load(archJson, p11);
+    Check(cat.Count == 2 && cat.Contains("t_001", 1) && cat.Contains("t_002", 1) && !cat.Contains("t_003", 1), "card_ids exact match");
+    Check(cat.Contains("t_003", 2) && !cat.Contains("t_001", 2), "setcodes fallback match");
+
+    var alb = new Album();
+    alb.AddStored(p11.Find("t_001").AsPrinted(0), 2);
+    alb.AddStored(p11.Find("t_001").AsPrinted(5), 1); // same card id, second rarity
+    alb.AddStored(p11.Find("t_002").AsPrinted(2), 1);
+    alb.AddStored(p11.Find("t_003").AsPrinted(2), 1);
+    var prog = cat.Progress(alb, 1);
+    Check(prog.Name == "珠泪哀歌族" && prog.Owned == 2 && prog.Total == 2, "deduped archetype progress");
+
+    var mkt = new Market(Read("market"));
+    var lg = new League();
+    var flt = new Album.Filter { Archetypes = cat, Archetype = 1 };
+    Check(alb.View(p11, mkt, lg, flt).Length == 3, "archetype filter returns all stored prints");
+    flt.Grade = 6; // rank 5 = 银碎
+    Check(alb.View(p11, mkt, lg, flt).Length == 1, "archetype + grade filter");
+    flt.Grade = 0; flt.Type = Array.IndexOf(Album.Filter.Types, "融合");
+    Check(alb.View(p11, mkt, lg, flt).Length == 1, "archetype + type filter");
+    flt.Type = 0; flt.Search = "梅洛";
+    Check(alb.View(p11, mkt, lg, flt).Length == 2, "archetype + search filter");
+
+    var catchJson = """
+    {
+      "archetypes": [
+        { "id": "tear", "name": "珠泪哀歌族", "card_ids": ["t_001"] },
+        { "id": "other", "name": "其它", "card_ids": ["t_002"], "is_catch_all": true }
+      ]
+    }
+    """;
+    var catchCat = ArchetypeCatalog.Load(catchJson, p11);
+    Check(catchCat.Count == 2 && catchCat.IsCatchAll(2) && !catchCat.IsCatchAll(1), "catch-all flag");
+    Check(catchCat.Contains("t_001", 1) && !catchCat.Contains("t_001", 2), "featured stays out of catch-all");
+    Check(catchCat.Contains("t_002", 2) && catchCat.Contains("t_003", 2) && catchCat.Contains("t_008", 2),
+        "catch-all covers listed and unlisted leftovers");
+    Check(catchCat.Membership("t_003").SequenceEqual(new[] { 2 }), "unlisted leftover membership");
+
+    string honoraryJson = """
+    {
+      "archetypes": [
+        { "id": "fiend", "name": "刻魔", "card_ids": ["t_001"], "honorary_card_ids": ["t_004"] },
+        { "id": "other", "name": "其它", "card_ids": ["t_002"], "is_catch_all": true }
+      ]
+    }
+    """;
+    var honoraryCat = ArchetypeCatalog.Load(honoraryJson, p11);
+    Check(honoraryCat.Contains("t_001", 1) && honoraryCat.Contains("t_004", 1), "honorary_card_ids merge into whitelist");
+    Check(!honoraryCat.Contains("t_004", 2) && honoraryCat.Contains("t_003", 2), "honorary member stays out of catch-all");
+    Check(!honoraryCat.Contains("t_002", 1), "card_ids whitelist still ignores setcode fallback");
+
+    // Verify real package Data/cards.csv (11 cols) + Data/archetypes.json (23 archetypes)
+    var realPool = new CardPool(Read("cards"), Read("slots"));
+    Check(realPool.ReadNames(File.ReadAllText(Path.Combine(package, "card_download_map_zh.csv"))) == realPool.Count, "real Chinese catalog");
+    var realArch = ArchetypeCatalog.Load(File.ReadAllText(Path.Combine(package, "Data", "archetypes.json")), realPool);
+    realArch.BindSeries(realPool);
+    Check(realPool.Count == 1815 && realPool.Cards.Any(c => c.Setcodes.Length > 0), "real 11-col cards.csv setcodes");
+    Check(realPool.Find("ygo_1794")?.Name == "被封印的艾克佐迪亚", "exodia in pool");
+    Check(realArch.Count == 23, $"real archetypes count expected 23 got {realArch.Count}");
+    Check(realArch.IdAt(23) == "other" && realArch.NameAt(23) == "其它" && realArch.IsCatchAll(23), "other is 23rd catch-all");
+    Check(realArch.IconCardAt(23) == "ygo_1794" && realArch.Contains("ygo_1794", 23), "other icon is exodia");
+    Check(realArch.MemberCount(23) == 1312, $"other member count expected 1312 got {realArch.MemberCount(23)}");
+    Check(realPool.Find("ygo_1794").Series == "其它", "exodia series label");
+    Check(realPool.Find("ygo_001").Series != "其它", "featured series unchanged");
+    Check(!Visit.ValidSeries(realArch).Contains("other") && Visit.ValidSeries(realArch).Length == 22, "weekly series skip catch-all");
+    Check(realArch.Contains("ygo_368", realArch.NumberOf("blue_eyes")) && realArch.Contains("ygo_110", realArch.NumberOf("blue_eyes")), "blue-eyes leak cards restored");
+    Check(realArch.Contains("ygo_846", realArch.NumberOf("cyber_dragon")) && realArch.Contains("ygo_175", realArch.NumberOf("cyber_dragon")) && realArch.Contains("ygo_975", realArch.NumberOf("cyber_dragon")), "cyber dragon leak cards restored");
+    Check(realArch.Contains("ygo_1015", realArch.NumberOf("branded")) && !realArch.Contains("ygo_1077", realArch.NumberOf("branded")), "albion restored without ecclesia mixup");
+    Check(realArch.Contains("ygo_158", realArch.NumberOf("dark_magician")) && realArch.Contains("ygo_159", realArch.NumberOf("dark_magician")) && realArch.Contains("ygo_076", realArch.NumberOf("dark_magician")), "dark magician leak cards restored");
+    Check(realArch.Contains("ygo_1815", realArch.NumberOf("fiendsmith")) && realArch.MemberCount(realArch.NumberOf("fiendsmith")) == 13, "fiendsmith honorary moon");
+    Check(realArch.Contains("ygo_385", 23) && realArch.Contains("ygo_122", 23) && realArch.Contains("ygo_1077", 23) && realArch.Contains("ygo_1276", 23), "excluded cards stay in other");
+    Check(realArch.MemberCount(realArch.NumberOf("blue_eyes")) == 30 && realArch.MemberCount(realArch.NumberOf("cyber_dragon")) == 22, "blue-eyes/cyber counts");
+    Check(realArch.MemberCount(realArch.NumberOf("branded")) == 49 && realArch.MemberCount(realArch.NumberOf("dark_magician")) == 23, "branded/dark magician counts");
+    int covered = 0;
+    var featuredUnion = new HashSet<string>(StringComparer.Ordinal);
+    var otherSet = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var card in realPool.Cards)
+    {
+        var hits = realArch.Membership(card.Id);
+        Check(hits.Length > 0, "uncovered card " + card.Id);
+        covered++;
+        bool featured = hits.Any(n => !realArch.IsCatchAll(n));
+        if (featured)
+        {
+            Check(!hits.Any(realArch.IsCatchAll), "featured card also in other: " + card.Id);
+            Check(card.Series != "其它", "featured series overwritten: " + card.Id);
+            featuredUnion.Add(card.Id);
+        }
+        else
+        {
+            Check(hits.SequenceEqual(new[] { 23 }) && card.Series == "其它", "leftover not labeled 其它: " + card.Id);
+            otherSet.Add(card.Id);
+        }
+    }
+    Check(covered == 1815, "full pool series coverage");
+    Check(featuredUnion.Count + otherSet.Count == 1815 && featuredUnion.Count == 503 && otherSet.Count == 1312, "featured/other partition");
+    Check(!featuredUnion.Overlaps(otherSet), "featured and other stay exclusive");
+    for (int a = 1; a <= realArch.Count; a++)
+        Check(realArch.Progress(new Album(), a).Total > 0, $"archetype #{a} empty");
+    var realArchJson = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(package, "Data", "archetypes.json")));
+    foreach (var arch in realArchJson["archetypes"])
+    {
+        string id = (string)arch["id"];
+        string icon = (string)arch["icon_card_id"];
+        Check(!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(icon), "archetype icon_card_id missing");
+        Check(realPool.Cards.Any(c => c.Id == icon), $"icon card missing from pool: {icon}");
+        Check(arch["card_ids"].Any(v => (string)v == icon), $"icon card {icon} not in {id} card_ids");
+        foreach (var suffix in new[] { "_gray.png", "_color.png" })
+        {
+            var artPath = Path.Combine(package, "Textures", "bookmarks", id + suffix);
+            Check(File.Exists(artPath), "missing bookmark art " + artPath);
+            var bytes = File.ReadAllBytes(artPath);
+            Check(CardImages.HasImageHeader(bytes) && bytes[0] == 137, "bookmark art is not png: " + artPath);
+        }
+    }
+    Check(System.IO.Directory.GetFiles(Path.Combine(package, "Textures", "bookmarks"), "*.png").Length == 46, "expected 46 bookmark pngs");
+    int[] highCounts = new int[8];
+    foreach (var card in realPool.Cards)
+        for (int rank = 0; rank < 8; rank++)
+            if (card.AllowsRank(rank)) highCounts[rank]++;
+    Check(highCounts[5] > 0 && highCounts[6] > 0 && highCounts[7] > 0, "R5/R6/R7 pools must stay non-empty");
+    Check(realPool.Find("ygo_001").AllowsRank(6) && realPool.Find("ygo_001").AllowsRank(7), "blue-eyes keeps authentic 20th/QCSER");
+    Check(realPool.Find("ygo_1599").AllowsRank(6) && realPool.Find("ygo_1599").AllowsRank(7), "raye keeps authentic 20th/QCSER");
+    Check(realPool.Find("ygo_361").AllowsRank(7) && !realPool.Find("ygo_361").AllowsRank(6), "snake-eye flamberge has QCSER and no 20th");
+    Check(realPool.Find("ygo_689").AllowsRank(7) && !realPool.Find("ygo_689").AllowsRank(6), "lady labrynth has QCSER and no 20th");
+    Check(realPool.Find("ygo_1794").AllowsRank(7) && !realPool.Find("ygo_1794").AllowsRank(6), "exodia has QCSER and no 20th");
+    Check(!realPool.Find("ygo_017").AllowsRank(6) && !realPool.Find("ygo_017").AllowsRank(7), "toon blue-eyes ultimate stays out of R6/R7");
+    Check(!realPool.Find("ygo_014").AllowsRank(7) && !realPool.Find("ygo_025").AllowsRank(7), "junk derivatives stay out of R7");
+    Check(!realPool.Find("ygo_1521").AllowsRank(6) && !realPool.Find("ygo_1521").AllowsRank(7), "kitkallos has no 20th/QCSER");
+    Console.WriteLine($"PASS: phase2 11-col setcodes, card_ids exact match, deduped progress, combined filters, real pool={realPool.Count}, archetypes={realArch.Count}");
+}
+static void RunAlbumRenderTests(string package, Func<string,string> Read)
+{
+    PrintIssue.Load(File.ReadAllText(Path.Combine(package, "Data", "print_variants.csv")));
+    var pool = new CardPool(Read("cards"), Read("slots"));
+    var market = new Market(Read("market"));
+    var league = new League();
+    var filter = new Album.Filter();
+    var faces = new Dictionary<string, AlbumFaceState>(StringComparer.Ordinal);
+    AlbumFaceState FaceOf(Album.Row row)
+    {
+        if (row == null || row.Unresolved) return AlbumFaceState.Failed;
+        return faces.TryGetValue(row.Card.Id, out var state) ? state : AlbumFaceState.Missing;
+    }
+    AlbumDisplayStats Snap(string name, Album album, Album.Filter f, int page = 0)
+    {
+        var view = album.View(pool, market, league, f);
+        var stats = AlbumDisplay.Measure(album, view, page, FaceOf);
+        Console.WriteLine($"{name} {stats}");
+        return stats;
+    }
+    void Expect(AlbumDisplayStats stats, int stored, int view, int slot, int pending, int loaded, int failed, string name)
+    {
+        Check(stats.Stored==stored && stats.View==view && stats.Slot==slot &&
+              stats.Pending==pending && stats.Loaded==loaded && stats.Failed==failed, name+" "+stats);
+    }
+
+    // 1. Cold cache first open: slots exist before any face is loaded.
+    var cold = new Album();
+    cold.AddStored("ygo_001@5", 2);
+    cold.AddStored("ygo_002@0", 1);
+    var coldStats = Snap("1-cold-open", cold, filter);
+    Expect(coldStats, 2, 2, 2, 2, 0, 0, "cold cache still creates slots");
+    Check(AlbumDisplay.ShouldCreateSlot(cold.View(pool, market, league, filter)[0]), "cold slot created");
+
+    // 2. Hot cache open / close / reopen keeps loaded faces and slot counts.
+    faces["ygo_001"] = AlbumFaceState.Loaded;
+    faces["ygo_002"] = AlbumFaceState.Loaded;
+    var hotOpen = Snap("2-hot-open", cold, filter);
+    Expect(hotOpen, 2, 2, 2, 0, 2, 0, "hot cache loaded");
+    var pump = new AlbumFacePump();
+    pump.BeginPage(1, Array.Empty<(int,string,AlbumFaceState,bool)>());
+    pump.Close();
+    var hotReopen = Snap("2-hot-reopen", cold, filter);
+    Expect(hotReopen, 2, 2, 2, 0, 2, 0, "hot reopen");
+
+    // 3-5. Opening a pack, lucky single, lucky batch must not block face loads.
+    faces.Clear();
+    foreach (var opening in new[] { "3-pack", "4-lucky-single", "5-lucky-batch" })
+    {
+        pump = new AlbumFacePump { OpeningActive = true };
+        pump.BeginPage(3, new[] {
+            (0, "ygo_001", AlbumFaceState.Missing, false),
+            (1, "ygo_002", AlbumFaceState.Missing, false)
+        });
+        Check(!AlbumDisplay.FaceLoadBlockedByOpening(true), opening+" gate");
+        int loadedNow = 0;
+        while (pump.Tick(key => { faces[key] = AlbumFaceState.Loaded; loadedNow++; return AlbumFaceState.Loaded; }, out _, out _)) {}
+        Check(loadedNow==2 && pump.PendingCount==0, opening+" pumped during opening");
+        var openingStats = Snap(opening, cold, filter);
+        Expect(openingStats, 2, 2, 2, 0, 2, 0, opening+" album faces");
+        faces.Clear();
+    }
+
+    // 6. Switching A/B during opening drops stale face jobs.
+    var bookA = new Album(); bookA.AddStored("ygo_001@5", 1);
+    var bookB = new Album(); bookB.AddStored("ygo_003@0", 4);
+    pump = new AlbumFacePump { OpeningActive = true };
+    pump.BeginPage(10, new[] { (0, "ygo_001", AlbumFaceState.Missing, false) });
+    pump.BeginPage(11, new[] { (0, "ygo_003", AlbumFaceState.Missing, false) });
+    Check(pump.Tick(key => { faces[key] = AlbumFaceState.Loaded; return AlbumFaceState.Loaded; }, out _, out string loadedKey) &&
+          loadedKey=="ygo_003", "switch B drops A job");
+    var statsA = Snap("6-book-A", bookA, filter);
+    var statsB = Snap("6-book-B", bookB, filter);
+    Expect(statsA, 1, 1, 1, 1, 0, 0, "book A still pending");
+    Expect(statsB, 1, 1, 1, 0, 1, 0, "book B loaded");
+
+    // 7. Standard / holo / rainbow / starlight stay distinct rows and slots.
+    var prints = new Album();
+    prints.AddStored("ygo_001@5", 1);
+    prints.AddStored("ygo_001@5@H", 1);
+    prints.AddStored("ygo_001@6@R", 1);
+    prints.AddStored("ygo_001@7@S", 1);
+    faces["ygo_001"] = AlbumFaceState.Loaded;
+    var printRows = prints.View(pool, market, league, filter);
+    Check(printRows.Length==4 && printRows.Select(r => r.StorageKey).Distinct().Count()==4, "four print rows");
+    Check(printRows.All(r => !r.Unresolved && r.Card.Id=="ygo_001"), "print rows resolve");
+    var printStats = Snap("7-prints", prints, filter);
+    Expect(printStats, 4, 4, 4, 0, 4, 0, "four print slots");
+
+    // 8. Unknown Card ID stays in storage and appears as a diagnostic placeholder.
+    var unknown = new Album();
+    unknown.AddStored("ygo_001@5", 1);
+    unknown.AddStored("missing_dlc.ygo_999@5", 9);
+    string savedUnknown = unknown.SaveStored();
+    var unknownRows = unknown.View(pool, market, league, filter);
+    Check(unknown.StoredCount("missing_dlc.ygo_999@5")==9 && unknown.SaveStored()==savedUnknown, "unknown record unchanged");
+    var placeholder = unknownRows.Single(r => r.StorageKey=="missing_dlc.ygo_999@5");
+    Check(placeholder.Unresolved && placeholder.Count==9 && placeholder.Card.Id=="missing_dlc.ygo_999" &&
+          placeholder.FailureReason.Contains("missing_dlc.ygo_999") && placeholder.Price==0, "unknown placeholder");
+    Album.ParseStorageKey(placeholder.StorageKey, out _, out int unknownRank, out var unknownPrint);
+    Check(unknownRank==5 && unknownPrint==PrintKind.Standard, "unknown rank/print preserved");
+    var unknownStats = Snap("8-unknown", unknown, filter);
+    Expect(unknownStats, 2, 2, 2, 0, 1, 1, "unknown occupies a slot");
+    Check(Album.ResolveKey(pool, "ygo_001@5") != null && unknown.StoredCount("ygo_001@5")==1, "known key still resolves");
+
+    // Pool recovery: unresolved against a missing pool, then the real pool.
+    var recover = new Album();
+    recover.AddStored("ygo_002@0", 3);
+    var missingPoolRows = recover.View(null, market, league, filter);
+    Check(missingPoolRows.Length==1 && missingPoolRows[0].Unresolved && recover.StoredCount("ygo_002@0")==3, "null pool keeps record");
+    var restoredRows = recover.View(pool, market, league, filter);
+    Check(restoredRows.Length==1 && !restoredRows[0].Unresolved && restoredRows[0].Card.Id=="ygo_002", "pool recovery reparses");
+
+    // 9. Search miss then clear restores the list.
+    var search = new Album.Filter { Search = "___no_such_card___" };
+    var missStats = Snap("9-search-miss", cold, search);
+    Expect(missStats, 2, 0, 0, 0, 0, 0, "search miss empty view");
+    search.Search = "";
+    faces["ygo_001"] = AlbumFaceState.Loaded;
+    faces["ygo_002"] = AlbumFaceState.Loaded;
+    var restoreStats = Snap("9-search-clear", cold, search);
+    Expect(restoreStats, 2, 2, 2, 0, 2, 0, "search clear restores");
+
+    // 10. Save / restore / reopen keeps counts and print identity.
+    var persist = new Album();
+    persist.AddStored("ygo_001@5", 2);
+    persist.AddStored("ygo_001@5@H", 1);
+    persist.AddStored("missing_dlc.ygo_999@5", 9);
+    string blob = persist.SaveStored();
+    var reloaded = new Album();
+    reloaded.RestoreStored(blob);
+    Check(reloaded.SaveStored()==blob && reloaded.StoredCount("missing_dlc.ygo_999@5")==9, "reload storage");
+    faces["ygo_001"] = AlbumFaceState.Loaded;
+    var reloadStats = Snap("10-reload", reloaded, filter);
+    Expect(reloadStats, 3, 3, 3, 0, 2, 1, "reload view");
+
+    // 11. Failed face stays slotted, then retry can load.
+    faces["ygo_001"] = AlbumFaceState.Failed;
+    faces["ygo_002"] = AlbumFaceState.Loaded;
+    var failStats = Snap("11-face-fail", cold, filter);
+    Expect(failStats, 2, 2, 2, 0, 1, 1, "failed face still slotted");
+    faces["ygo_001"] = AlbumFaceState.Missing;
+    var retryPending = Snap("11-retry-pending", cold, filter);
+    Expect(retryPending, 2, 2, 2, 1, 1, 0, "retry returns to pending");
+    faces["ygo_001"] = AlbumFaceState.Loaded;
+    var retryLoaded = Snap("11-retry-loaded", cold, filter);
+    Expect(retryLoaded, 2, 2, 2, 0, 2, 0, "retry loaded");
+
+    // 12. Fast page, sort and book switches keep stored independent of faces.
+    var many = new Album();
+    for (int i = 1; i <= 20; i++) many.AddStored($"ygo_{i:000}@0", 1);
+    faces.Clear();
+    var page0 = Snap("12-page0", many, filter, 0);
+    Expect(page0, 20, 20, 18, 18, 0, 0, "page 0 slots");
+    var page1 = Snap("12-page1", many, filter, 1);
+    Expect(page1, 20, 20, 2, 2, 0, 0, "page 1 slots");
+    var sorted = new Album.Filter { Sort = 1, Descending = true };
+    var sortStats = Snap("12-sort", many, sorted, 0);
+    Expect(sortStats, 20, 20, 18, 18, 0, 0, "sort keeps slots");
+    var switchA = Snap("12-switch-A", bookA, filter);
+    var switchB = Snap("12-switch-B", bookB, filter);
+    Check(switchA.Stored==1 && switchB.Stored==1 && many.Stored.Count==20, "switch books stored independent");
+
+    Console.WriteLine("PASS: album render reliability 12 scenarios");
+}
+
 static void Check(bool ok, string message)
 {
     if (!ok) throw new Exception(message);
+}
+static void RunLuckyGiftTests()
+{
+    void CheckLucky(bool ok, string message) { if (!ok) throw new Exception(message); }
+    CheckLucky(Intro.NeedsVisit(1,false,false,false) && !Intro.NeedsVisit(1,false,false,true),"mentor gate");
+    foreach(bool bagHasRoom in new[]{true,false})
+    foreach(bool noteHasRoom in new[]{true,false})
+    foreach(bool luckyHasRoom in new[]{true,false})
+    {
+        bool gotBook=false,gotNote=false,gotLucky=false;
+        int books=0,notes=0,luckies=0;
+        void Attempt(bool started,bool freeBook,bool freeNote,bool freeLucky)
+        {
+            Intro.Deliver(started,Intro.Complete(started,gotBook,gotNote,gotLucky),gotBook,gotNote,
+                ()=>freeBook,()=>{books++;gotBook=true;},()=>freeNote,()=>{notes++;gotNote=true;},
+                ()=>freeLucky,()=>{luckies++;gotLucky=true;},gotLucky);
+        }
+        Attempt(false,true,true,true);
+        CheckLucky(books==0 && notes==0 && luckies==0,"no startup gift");
+        Attempt(true,bagHasRoom,noteHasRoom,luckyHasRoom);
+        CheckLucky(gotBook==bagHasRoom && gotNote==noteHasRoom && gotLucky==luckyHasRoom &&
+            Intro.Complete(true,gotBook,gotNote,gotLucky)==(bagHasRoom && noteHasRoom && luckyHasRoom),"pending handover");
+        Attempt(true,true,true,true);
+        Attempt(true,true,true,true);
+        CheckLucky(books==1 && notes==1 && luckies==1,"each gift once after retry");
+    }
+    CheckLucky(Market.LuckyCard=="deep_space_ygo.lucky_card" &&
+        !Market.LuckyCard.StartsWith(Market.Prefix,StringComparison.Ordinal) &&
+        Market.LuckyCard!=Market.Pack,"lucky card is not a YGO card id");
+    string dialogue=File.ReadAllText(Path.Combine("package","deep_space_ygo","Data","dialogues_zh.json"));
+    CheckLucky(dialogue.Contains("卡册") && dialogue.Contains("导师笔记") &&
+        dialogue.Contains("幸运卡片"),"mentor dialogue names three gifts");
+    Console.WriteLine("PASS: lucky mentor three-gift retry, card-id isolation, dialogue names");
+}
+static void RunLuckyMilestoneTests()
+{
+    void CheckMile(bool ok, string message) { if (!ok) throw new Exception(message); }
+    foreach (var pair in new (int opened, int tier)[] {
+        (99,0),(100,1),(101,0),(200,1),(900,1),(999,0),(1000,2),(1001,0),
+        (1099,0),(1100,1),(1101,0),(9999,0),(10000,3),(10001,0),(11000,2),
+        (0,0),(-5,0),(int.MaxValue,0),(int.MaxValue-1,0)
+    })
+        CheckMile(LuckyMilestone.Tier(pair.opened)==pair.tier, "tier "+pair.opened);
+
+    CheckMile(LuckyMilestone.WeightMult(1)==1.25f && LuckyMilestone.WeightMult(2)==1.50f &&
+        LuckyMilestone.WeightMult(3)==1.75f && LuckyMilestone.WeightMult(0)==1f, "tier multipliers");
+
+    string packDir = Path.Combine("package", "deep_space_ygo");
+    var milePool = new CardPool(
+        File.ReadAllText(Path.Combine(packDir, "Data", "cards.csv")),
+        File.ReadAllText(Path.Combine(packDir, "Data", "slots.csv")));
+    PrintIssue.Load(File.ReadAllText(Path.Combine(packDir, "Data", "print_variants.csv")));
+    CheckMile(CardPool.Grades[2]=="面闪" && CardPool.Grades[3]=="金闪" && CardPool.Grades[4]=="浮雕" &&
+        CardPool.Grades[5]=="银碎" && CardPool.Grades[6]=="红碎" && CardPool.Grades[7]=="金碎", "real rank map");
+    CheckMile(Math.Abs(PrintIssue.Chance-0.10f)<0.0001f, "base print chance unchanged");
+
+    int scale = milePool.SlotScale;
+    int[] baseSlot = Enumerable.Range(0,8).Select(g => milePool.BaseSlotWeight(3,g)).ToArray();
+    CheckMile(baseSlot.Sum()==scale, "base slot4 weights sum to scale");
+    CheckMile(baseSlot.SequenceEqual(new[]{697400,200000,72000,24000,5000,1200,250,150}), "slots.csv unchanged");
+    Console.WriteLine("PROB slot4/5 base " + string.Join(",", baseSlot.Select(w => (w/(double)scale).ToString("P4"))));
+    foreach (int tier in new[]{1,2,3})
+    {
+        float mult = LuckyMilestone.WeightMult(tier);
+        int[] adj = milePool.AdjustedSlotWeights(3, mult);
+        CheckMile(adj.Sum()==scale && adj.All(w => w>=0), "tier "+tier+" renormalized");
+        CheckMile(adj[0]+adj[1] < baseSlot[0]+baseSlot[1], "tier "+tier+" rare share rises");
+        for (int g=2; g<=7; g++)
+            CheckMile(adj[g] > baseSlot[g], "tier "+tier+" rank "+g+" weight rises");
+        float printP = LuckyMilestone.BoostPrintChance(PrintIssue.Chance, mult);
+        CheckMile(printP > PrintIssue.Chance && printP <= 1f, "tier "+tier+" print chance rises");
+        Console.WriteLine($"PROB slot4/5 tier{tier} x{mult:0.00} " +
+            string.Join(",", adj.Select(w => (w/(double)scale).ToString("P4"))) +
+            $" print={printP:P2}");
+        int[] slot0 = milePool.AdjustedSlotWeights(0, mult);
+        CheckMile(slot0[0]==scale && slot0.Skip(1).All(w => w==0), "common slots stay common");
+    }
+
+    var holo = milePool.Find("ygo_001").AsPrinted(5);
+    var rainbow = milePool.Find("ygo_001").AsPrinted(6);
+    var star = milePool.Find("ygo_001").AsPrinted(7);
+    CheckMile(PrintIssue.Assign(holo, new AlwaysHit(), 1.25f).Print==PrintKind.Holographic, "holo still legal");
+    CheckMile(PrintIssue.Assign(rainbow, new AlwaysHit(), 1.50f).Print==PrintKind.Rainbow, "rainbow still legal");
+    CheckMile(PrintIssue.Assign(star, new AlwaysHit(), 1.75f).Print==PrintKind.Starlight, "star still legal");
+    CheckMile(PrintIssue.Assign(PrintIssue.Assign(holo, new AlwaysHit(), 1.75f), new AlwaysHit(), 1.75f).Print==PrintKind.Holographic,
+        "special print is not rerolled");
+    CheckMile(PrintIssue.Assign(milePool.Find("ygo_003").AsPrinted(5), new AlwaysHit(), 1.75f).Print==PrintKind.Standard,
+        "non-list card stays standard");
+
+    var market = new Market(File.ReadAllText(Path.Combine(packDir, "Data", "market.csv")));
+    var league = new League();
+    var luckA = new Random(61075);
+    var luckB = new Random(61075);
+    for (int i=0;i<200;i++)
+    {
+        var first = milePool.Draw(luckA, 1.25f);
+        Card[] winner = first;
+        if (luckA.NextDouble() < 0.75)
+        {
+            var challenger = milePool.Draw(luckA, 1.25f);
+            long va = first.Sum(c => (long)market.Price(c, market.Premium(league.StatusOf(c, milePool))));
+            long vb = challenger.Sum(c => (long)market.Price(c, market.Premium(league.StatusOf(c, milePool))));
+            if (vb > va) winner = challenger;
+        }
+        var boosted = milePool.DrawWithLuck(luckB, 75, market, league, 1.25f);
+        CheckMile(boosted.Select(c => c.Id + "@" + CardPool.Rank(c) + "@" + (int)c.Print)
+            .SequenceEqual(winner.Select(c => c.Id + "@" + CardPool.Rank(c) + "@" + (int)c.Print)), "boosted luck redraw");
+    }
+
+    LuckyRewardState Sim(int start)
+    {
+        return LuckyRewardState.FromSave(start, 0, 0, 1, 0);
+    }
+    int[] OpenLucky(LuckyRewardState state, int packs)
+    {
+        var used = new int[packs];
+        for (int i=0;i<packs;i++)
+        {
+            used[i] = state.ActiveTier;
+            if (used[i] > 0) state.ConsumeAfterDraw();
+            state.AfterSuccessfulLuckyPack();
+        }
+        return used;
+    }
+    CheckMile(OpenLucky(Sim(99), 5).SequenceEqual(new[]{0,1,0,0,0}), "batch from 99");
+    CheckMile(OpenLucky(Sim(999), 5).SequenceEqual(new[]{0,2,0,0,0}), "batch from 999");
+    CheckMile(OpenLucky(Sim(1099), 5).SequenceEqual(new[]{0,1,0,0,0}), "batch from 1099");
+    var one = Sim(99);
+    CheckMile(OpenLucky(one, 1).SequenceEqual(new[]{0}) && one.Opened==100 && one.ActiveTier==1, "single pack same as batch");
+    CheckMile(OpenLucky(one, 1).SequenceEqual(new[]{1}) && one.Opened==101 && one.ActiveTier==0, "101 consumes first tier");
+    CheckMile(OpenLucky(one, 1).SequenceEqual(new[]{0}) && one.Opened==102, "102 restored");
+
+    var t2 = Sim(999);
+    OpenLucky(t2, 1);
+    CheckMile(t2.Opened==1000 && t2.ActiveTier==2, "1000 grants second tier");
+    CheckMile(OpenLucky(t2, 1).SequenceEqual(new[]{2}) && t2.Opened==1001 && t2.ActiveTier==0, "1001 consumes second");
+
+    var t1100 = Sim(1099);
+    OpenLucky(t1100, 1);
+    CheckMile(t1100.Opened==1100 && t1100.ActiveTier==1, "1100 grants first tier");
+    CheckMile(OpenLucky(t1100, 1).SequenceEqual(new[]{1}), "1101 consumes first");
+
+    var t3 = Sim(9999);
+    OpenLucky(t3, 1);
+    CheckMile(t3.Opened==10000 && t3.ActiveTier==3, "10000 grants third tier");
+    CheckMile(OpenLucky(t3, 1).SequenceEqual(new[]{3}) && t3.ActiveTier==0, "10001 consumes third");
+
+    var saved = Sim(99);
+    OpenLucky(saved, 1);
+    var reloaded = LuckyRewardState.FromSave(saved.Opened, saved.PendingTier, saved.PendingFrom, saved.Consumed, saved.Session);
+    CheckMile(reloaded.Opened==100 && reloaded.ActiveTier==1 && reloaded.PendingFrom==100, "pending survives reload");
+    CheckMile(OpenLucky(reloaded, 1).SequenceEqual(new[]{1}) && reloaded.ActiveTier==0, "reloaded reward consumed once");
+    CheckMile(OpenLucky(reloaded, 1).SequenceEqual(new[]{0}), "consumed reward cannot replay");
+
+    var normal = Sim(99);
+    OpenLucky(normal, 1);
+    int pendingBeforeNormal = normal.ActiveTier;
+    // Normal tear does not call AfterSuccessfulLuckyPack or ConsumeAfterDraw.
+    CheckMile(pendingBeforeNormal==1 && normal.ActiveTier==1 && normal.Opened==100, "normal open leaves lucky reward");
+
+    var oldSave = LuckyRewardState.FromSave(250, 0, 0, 1, 0);
+    CheckMile(oldSave.Opened==250 && oldSave.ActiveTier==0, "legacy save keeps count and starts with no pending");
+    Console.WriteLine("PASS: lucky milestone tiers, one-shot rewards, batch order, print/rank boosts, luck redraw");
 }
 static void Reject(string cards, string slots)
 {
@@ -589,6 +1182,11 @@ sealed class FixedRoll(int roll) : Random
 sealed class Boundary(int ticket) : Random
 {
     public override int Next(int maxValue) => ticket;
+}
+
+sealed class AlwaysHit : Random
+{
+    public override double NextDouble() => 0d;
 }
 
 

@@ -8,6 +8,88 @@ AppDomain.CurrentDomain.AssemblyResolve += (_,e) =>
     var path = Path.Combine(managed, new AssemblyName(e.Name).Name + ".dll");
     return File.Exists(path) ? Assembly.LoadFrom(path) : null;
 };
+if(args.Contains("--battle-rules"))
+{
+    BattleRulesTests.Run();
+    return;
+}
+if(args.Contains("--sr-pack") || args.Contains("--christmas"))
+{
+    string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
+    LocalizationManager.Load("zh-CN",Read,Console.WriteLine,Console.WriteLine);
+    var pool=new CardPool(Read("Data/cards.csv"), Read("Data/slots.csv"));
+    var rng=new Random(74);
+    int fifth=0;
+    var early=new int[4];
+    for(int i=0;i<100;i++)
+    {
+        var pack=pool.DrawSrPack(rng);
+        if(pack.Length!=5) throw new Exception("sr pack size");
+        if(pack[4].Rarity=="SR") fifth++;
+        for(int s=0;s<4;s++) if(pack[s].Rarity is "C" or "U" or "R" or "RR" or "AR" or "SR" or "SAR" or "UR") early[s]++;
+        if(pack.Take(3).Any(c=>c.Rarity is not ("C" or "U"))) throw new Exception("sr slots 1-3");
+    }
+    if(fifth!=100) throw new Exception("sr fifth "+fifth);
+    var slotHits=new[]{new int[8],new int[8],new int[8],new int[8]};
+    var grades=CardPool.Grades;
+    var rangeRng=new Random(20261224);
+    for(int i=0;i<100;i++)
+    {
+        var pack=pool.DrawSrPack(rangeRng);
+        for(int s=0;s<4;s++) slotHits[s][Array.IndexOf(grades,pack[s].Rarity)]++;
+    }
+    if(slotHits[0][0]<60 || slotHits[0][0]>95 || slotHits[1][0]<55 || slotHits[1][0]>90 ||
+       slotHits[2][0]<40 || slotHits[2][0]>80 || slotHits[3][5]+slotHits[3][6]+slotHits[3][7]>5)
+        throw new Exception("sr slots 1-4 outside normal pack range");
+    var zhUi=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/zh-CN/ui.json"));
+    if(zhUi["Entry.srPack"]!="SR卡包" || zhUi["Entry.srPackHelp"]!="极稀有的卡包，必出一张SR。" || Market.SrPackPrice!=3000)
+        throw new Exception("sr pack text/price");
+    if(!Entry.IsPackItem(new Model(Market.SrPack))) throw new Exception("sr pack open filter");
+    Console.WriteLine($"PASS: 100 SR packs, slot5 SR {fifth}/100, price 3000, text exact");
+
+    ChristmasEvent.Clock=()=>new DateTime(2026,12,23);
+    if(ChristmasEvent.TodayKey()!=0 || ChristmasEvent.Due(ChristmasEvent.TodayKey(),false,false))
+        throw new Exception("12.23");
+    ChristmasEvent.Clock=()=>new DateTime(2026,12,26);
+    if(ChristmasEvent.TodayKey()!=0 || ChristmasEvent.Due(0,false,false))
+        throw new Exception("12.26");
+    ChristmasEvent.Clock=()=>new DateTime(2026,12,24);
+    if(ChristmasEvent.TodayKey()!=1224 || !ChristmasEvent.Due(1224,false,false) || ChristmasEvent.Due(1224,true,false))
+        throw new Exception("12.24 gate");
+    bool sent1224=false, sent1225=false;
+    if(!ChristmasEvent.Due(1224,sent1224,sent1225)) throw new Exception("12.24 first");
+    sent1224=true;
+    if(ChristmasEvent.Due(1224,sent1224,sent1225)) throw new Exception("12.24 repeat");
+    if(!ChristmasEvent.Lines(1224).SequenceEqual(new[]{"马上圣诞了，送你的礼物","另外，菜鸟，干的不赖嘛，继续加油。"}))
+        throw new Exception("12.24 lines");
+    ChristmasEvent.Clock=()=>new DateTime(2026,12,25);
+    if(ChristmasEvent.TodayKey()!=1225 || !ChristmasEvent.Due(1225,true,false) || ChristmasEvent.Due(1225,true,true))
+        throw new Exception("12.25 gate");
+    if(!ChristmasEvent.Due(1225,sent1224,sent1225)) throw new Exception("12.25 first");
+    sent1225=true;
+    if(ChristmasEvent.Due(1225,sent1224,sent1225)) throw new Exception("12.25 repeat");
+    if(!ChristmasEvent.Lines(1225).SequenceEqual(new[]{"圣诞快乐。你可以期待一下里面是什么。"}))
+        throw new Exception("12.25 lines");
+    if(ChristmasEvent.GiftId!="gift" || XmasHelper.GIFT_ID!="gift")
+        throw new Exception("vanilla gift id");
+    if(HarmonyLib.AccessTools.Method(typeof(XmasHelper),"OpenGift")==null)
+        throw new Exception("OpenGift missing");
+    var gift=new Model("gift");
+    gift.EnableTag(ChristmasEvent.ContentTag,false);
+    if(!ChristmasEvent.IsTaggedGift(gift) || gift.identifier!="gift")
+        throw new Exception("tagged vanilla gift");
+    var plain=new Model("gift");
+    if(ChristmasEvent.IsTaggedGift(plain) || ChristmasEvent.TryOpenTaggedGift(plain))
+        throw new Exception("untagged gift stays vanilla");
+    Console.WriteLine("PASS: christmas dates, once-per-save flags, exact mentor lines, vanilla gift id");
+    ChristmasEvent.Clock=()=>DateTime.Now;
+    return;
+}
+if(args.Contains("--per-item"))
+{
+    PerItemTests.Run();
+    return;
+}
 if(args.Contains("--startup"))
 {
     string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
@@ -44,6 +126,13 @@ if(args.Contains("--startup"))
         }
         if(cards.Count!=1109 || packs.Count!=5) throw new Exception("expansion count");
     }
+    var testBook=new Model(Entry.BinderId);
+    var snapshot=BinderStorage.Read(testBook);
+    foreach(var c in cards.Cards) snapshot.Cards.AddStored(c.Id);
+    if(!snapshot.Commit()) throw new Exception("catalog storage");
+    var inventory=BinderStorage.Read(testBook).Cards;
+    var prices=new Market();
+    var season=new League();
     foreach(var lang in new[]{"en","es","zh-CN"})
     {
         LocalizationManager.Load(lang,Read,Console.WriteLine,warnings.Add);
@@ -53,21 +142,33 @@ if(args.Contains("--startup"))
             LocalizationManager.MergeExpansionNpcs(dlc,warnings.Add);
         }
         foreach(var c in cards.Cards)
-            if(string.IsNullOrWhiteSpace(LocalizationManager.Get("cards",c.Id,null))) throw new Exception(lang+" "+c.Id);
-        if(lang!="zh-CN")
         {
+            string localized=LocalizationManager.Get("cards",c.Id,null);
+            if(string.IsNullOrWhiteSpace(localized) || !inventory.View(cards,prices,season,
+                new Album.Filter{Search=localized,Grade=CardPool.Rank(c)+1}).Any(r=>r.Card==c) ||
+                !inventory.View(cards,prices,season,new Album.Filter{Search=c.Id.ToUpperInvariant()}).Any(r=>r.Card==c))
+                throw new Exception(lang+" "+c.Id);
+        }
+        for(int t=1;t<Album.Filter.Types.Length;t++)
+            if(inventory.View(cards,prices,season,new Album.Filter{Type=t}).Length!=
+                cards.Cards.Count(c=>c.Type==Album.Filter.Types[t])) throw new Exception("type "+t);
+        Console.WriteLine($"PASS {lang} search, ID, rarity and type filters x {cards.Count}");
+        {
+            var localize=typeof(DialogueBook).GetMethod("LocalizeFavorite",BindingFlags.NonPublic|BindingFlags.Static)
+                .CreateDelegate<Func<Role,string,string>>();
             string favoriteFallback=L.Npc("favorite.fallback");
             var families=cards.Cards.Where(c=>(c.Rarity=="C" && !c.Name.StartsWith("陈旧的") && !c.Name.StartsWith("陳舊的")) ||
                 c.Rarity=="RR" || c.Rarity=="AR" || c.Name.EndsWith("ex",StringComparison.OrdinalIgnoreCase))
                 .Select(c=>Visit.Family(c.Name)).Where(n=>n.Length>0).Distinct().ToArray();
             foreach(var family in families)
             {
-                string localized=L.Npc("favorite."+family);
+                string localized=localize(Role.Fan,family);
+                if(lang=="zh-CN" && localized!=family) throw new Exception("zh favorite "+family);
                 if(string.IsNullOrWhiteSpace(localized) || localized==favoriteFallback)
                     throw new Exception(lang+" favorite "+family);
             }
-            int expected=packs.Count==0?146: families.Length;
-            if(packs.Count==0 && families.Length!=146) throw new Exception("base favorite families "+families.Length);
+            int expected=packs.Count==0?146:386;
+            if(families.Length!=expected) throw new Exception("base favorite families "+families.Length);
             Console.WriteLine($"PASS {lang} favorite families {families.Length}/{expected}");
         }
     }
@@ -330,8 +431,14 @@ if(args.Contains("--lucky"))
     ModHelper.SetItemOwnerShip(box,false);
     if(Entry.OwnsLuckyCard(store,null)) throw new Exception("visitor toolbox");
     Console.WriteLine("PASS: merchant ownership, equipped, six roots, sold, nested stash, visitor container");
+    string visitorsPath = new[] { "Visitors.cs", Path.Combine("..", "..", "Visitors.cs") }.First(File.Exists);
+    string visitors = File.ReadAllText(visitorsPath);
+    if (!visitors.Contains("if (!OwnsLuckyCard(EmporiumEntry.Instance, equipped))") ||
+        visitors.Contains("random.Next(100) < 35"))
+        throw new Exception("merchant lucky listing is not 100% when unowned");
+    Console.WriteLine("PASS: merchant lists lucky card at 100% when unowned/unequipped, 0% when owned/equipped");
     if(Entry.IsPackItem(tool) || !Entry.IsPackItem(new Model(Market.Pack)) || !Entry.IsPackItem(new Model(Market.Pack151))
-        || !Entry.IsPackItem(new Model(Market.PremiumPack))) throw new Exception("pack filter");
+        || !Entry.IsPackItem(new Model(Market.PremiumPack)) || !Entry.IsPackItem(new Model(Market.SrPack))) throw new Exception("pack filter");
     Console.WriteLine("PASS lucky selection contract, three locales, pack filter and 3x2 first slot");
     return;
 }
@@ -495,6 +602,8 @@ static void Run()
     string Read(string name) => File.ReadAllText("package/deep_space_tcg/Data/" + name + ".csv");
     var pool = new CardPool(Read("cards"), Read("slots"));
     if(pool.ReadNames(File.ReadAllText(Path.Combine(root,"card_download_map_zh.csv")))!=531) throw new Exception("Chinese catalog");
+    BattleCatalog.Load(File.ReadAllText(Path.Combine(root,"Data/battle_cards.csv")));
+    EffectCatalog.LoadBase(File.ReadAllText(Path.Combine(root,"Data/battle_effects.json")));
     pool.SetDecks(new DeckList{decks=ReserveDecks.Create()});
     pool.SetDecks(DeckList.Parse(File.ReadAllText(Path.Combine(root,"Data/decks.json"))));
     {
@@ -533,7 +642,7 @@ static void Run()
         var paid=new League{seed=7};
         paid.Sync(1,false,pool);
         if(!paid.current.PlaceBet(1,2,50,1000) || !paid.SettleWithPlayer(pool,legal,true,out _) ||
-           paid.outstanding!=50*Week.Odds) throw new Exception("bet");
+           paid.outstanding!=(paid.result.order[0]==2 ? 50*Week.Odds : 0)) throw new Exception("bet");
         paid.current.feePaid=true;
         paid.ConvertPrepayment(7);
         if(paid.refundDue!=0) throw new Exception("finished refund");
@@ -880,13 +989,15 @@ static void Run()
     loadedBook.onLoaded(loadedBook);
     Entry.Active=entry;
     typeof(Entry).GetField("pool",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(entry,pool);
-    var binder=Field<Album>("album");
+    var storage=BinderStorage.Read(loadedBook);
+    var binder=storage.Cards;
     league.result=null;
     long estimate=150;
     Entry.BinderEstimate.Postfix(loadedBook,true,ref estimate);
     if(estimate!=150 || loadedBook.GetBaseValue()!=150) throw new Exception("empty price");
     binder.AddStored("dstcg_001",12);
     binder.AddStored("dstcg_050",2);
+    storage.Commit();
     Entry.BinderEstimate.Postfix(loadedBook,true,ref estimate);
     if(estimate!=150+12*pool.Find("dstcg_001").BasePrice+2*pool.Find("dstcg_050").BasePrice || loadedBook.GetBaseValue()!=150) throw new Exception("loaded price");
     estimate=150;

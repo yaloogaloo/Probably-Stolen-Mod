@@ -15,11 +15,14 @@ namespace DeepSpaceTCG
         {
             book.SetStack(1);
             book.mayStackItemFunc=(_,__)=>false;
-            book.mayActivateSlotItemFunc=(item,inv,slot)=>enabled && GeneralHelper.IsItemEffectivelyOwned(item);
+            book.mayActivateSlotItemFunc=(item,inv,slot)=>
+                enabled && GeneralHelper.IsItemEffectivelyOwned(item) && !OpeningPointerLocked && !BinderDragBlocksOpen();
             book.canActivateSlotItemFunc=book.mayActivateSlotItemFunc;
             book.onActivateSlotItemFunc=(item,inv,slot)=>
             {
-                if (enabled && GeneralHelper.IsItemEffectivelyOwned(item)) ShowAlbum();
+                if (!enabled || !GeneralHelper.IsItemEffectivelyOwned(item)) return;
+                if (OpeningPointerLocked || BinderDragBlocksOpen()) return;
+                OpenBook(item);
             };
             WireBinderDrop(book);
             book.onLoaded=restored =>
@@ -39,22 +42,35 @@ namespace DeepSpaceTCG
             if (book.child?.child is GameInventory oldInv)
             {
                 foreach (var residual in oldInv.childItems.ToArray())
-                    AbsorbCardIntoAlbum(residual);
+                    if (!AbsorbCardIntoAlbum(residual, book, true)) return;
             }
             if (book.child != null) book.SetContentWindow(null);
         }
 
-        private void AbsorbCardIntoAlbum(GameItem item)
+        private bool AbsorbCardIntoAlbum(GameItem item, GameItem book, bool legacy=false)
         {
-            if (item == null || item.identifier == null) return;
-            if (!catalog.TryGetValue(item.identifier, out var card) || card == null) return;
+            if (item?.identifier == null || !catalog.TryGetValue(item.identifier, out var card) || card == null) return false;
+            if (!legacy)
+            {
+                if (book?.identifier != BinderId || !CanUseItem(book) || !GeneralHelper.IsItemEffectivelyOwned(item) ||
+                    (item.parentInventory != null && !item.MayRemove())) return false;
+                var books = Books(EmporiumEntry.Instance);
+                if (!books.Contains(book)) books.Insert(0, book);
+                CheckMigration(books);
+            }
+            var target = BinderStorage.Read(book);
             int count = Math.Max(1, item.unitCount);
-            album.AddStored(card.Id, count);
-            SaveAlbumState();
+            if (target == null || target.Cards.StoredCount(card.Id)>int.MaxValue-count) return false;
+            target.Cards.AddStored(card.Id, count);
+            if (!target.Commit()) return false;
             item.Destroy();
-            log.Log($"已将 {card.Name} ×{count} 收入宝可梦卡册");
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
-                ShowAlbum();
+            if (!legacy)
+            {
+                Remember(new[]{card});
+                RefreshOpenAlbum(book);
+                RefreshCommissionUI();
+            }
+            return true;
         }
 
         private void WireBinderDrop(GameItem book)
@@ -69,7 +85,7 @@ namespace DeepSpaceTCG
             book.onItemTargetThisFunc = (dragged, target) =>
             {
                 if (!AcceptsCard(dragged, target)) return;
-                AbsorbCardIntoAlbum(dragged);
+                AbsorbCardIntoAlbum(dragged, target);
             };
         }
 
@@ -92,7 +108,7 @@ namespace DeepSpaceTCG
             internal static void Postfix(GameItem __instance,bool __1,ref long __result)
             {
                 if(!__1 || __instance?.identifier!=BinderId || Active?.pool==null) return;
-                __result=Album.EmptyValue+Active.BinderTotal;
+                __result=Album.EmptyValue+(BinderStorage.Read(__instance)?.Cards.Total(Active.pool,Active.market,Active.league) ?? 0);
             }
         }
 
@@ -183,13 +199,17 @@ namespace DeepSpaceTCG
             var visitor=StoreClientListStory.CreateMentorClient();
             visitor.identifier=MentorId;
             ModHelper.SetClientSource(visitor,id);
-            visitor.mainDialogue=MentorLines(dialogues,(node,line)=>node.SetText(visitor.displayName,line),()=>
+            int christmasKey=ChristmasDue()?ChristmasEvent.TodayKey():0;
+            Action<Dialogue,string> setLine=(node,line)=>node.SetText(visitor.displayName,line);
+            Action finish=()=>
             {
                 var player=PlayerStore.Instance;
                 if(player.currentClientInstance?.GetClientBlueprint()!=visitor) return;
                 try
                 {
-                    if(!enabled || MentorDone) return;
+                    if(!enabled) return;
+                    if(christmasKey!=0) TryGiveChristmasGift();
+                    if(MentorDone) return;
                     ResumeBinder();
                     if(MentorDone) return;
                     ModHelper.SetModDataBool(id,"mentor_binder_event_started",true);
@@ -198,7 +218,10 @@ namespace DeepSpaceTCG
                     if(pendingBinder) Report(L.Ui("Binder.pending"));
                 }
                 finally { player.DismissCurrentClient(false,true,true); }
-            });
+            };
+            visitor.mainDialogue=christmasKey!=0
+                ? ChristmasLines(christmasKey,setLine,finish)
+                : MentorLines(dialogues,setLine,finish);
             return visitor;
         }
 
@@ -226,7 +249,7 @@ namespace DeepSpaceTCG
             var player=PlayerStore.Instance;
             int day=StoreStation.GetDayCounter();
             ReconcileMentorQueue(queue,day,player.skipIntro,
-                Intro.NeedsVisit(day,MentorStarted,MentorDone,BinderGiven),
+                Intro.NeedsVisit(day,MentorStarted,MentorDone,BinderGiven) || ChristmasDue(),
                 RentClosed(queue) || player.storeState==PlayerStore.StoreState.CLOSED,
                 player.currentClientInstance?.GetClientBlueprint()?.identifier==MentorId,
                 ()=>manager.AddClient(MakeMentor()));

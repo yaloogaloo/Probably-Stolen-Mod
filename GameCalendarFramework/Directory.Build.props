@@ -1,5 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <GameManagedDir Condition="'$(GameManagedDir)' == ''">F:\SteamLibrary\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</GameManagedDir>
-  </PropertyGroup>
-</Project>

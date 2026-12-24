@@ -18,9 +18,13 @@ namespace DeepSpaceYGO
         public string Name { get; private set; }
         public string Series { get; private set; } = "";
         public string Description { get; private set; } = "";
+        /// <summary>Optional packed YGO setcodes parsed from cards.csv column 11.</summary>
+        public int[] Setcodes { get; private set; } = Array.Empty<int>();
         internal void Localize(string name, string series) { Name = name; Series = series; }
         public string Rarity { get; private set; }
         public int BasePrice { get; private set; }
+        /// <summary>Printed ATK parsed from the catalog stat line. Missing or ? is -1.</summary>
+        public int Attack { get; private set; } = -1;
         public readonly int Weight;
         /// <summary>Bitmask of ranks (0..7) this card was really printed at.</summary>
         public readonly int AllowedMask;
@@ -32,8 +36,10 @@ namespace DeepSpaceYGO
         public int FinishBaseRank { get; private set; } = -1;
         public float PriceMult { get; private set; } = 1f;
         public float DropWeightMult { get; private set; } = 1f;
+        /// <summary>Persistent print version. Missing old-save data is Standard.</summary>
+        public PrintKind Print { get; private set; }
 
-        public Card(string[] fields, int price, int allowedMask)
+        public Card(string[] fields, int price, int allowedMask, int[] setcodes = null)
         {
             Id = fields[0];
             Name = fields[1];
@@ -47,6 +53,8 @@ namespace DeepSpaceYGO
                 ? fields[9]
                 : (Type == "魔" ? "魔法" : Type == "罠" ? "陷阱" : "效果");
             AllowedMask = allowedMask;
+            Setcodes = setcodes ?? Array.Empty<int>();
+            Attack = ParseAttack(Description);
         }
 
         private Card(Card src, string rarity, int price, FinishKind finish)
@@ -57,6 +65,8 @@ namespace DeepSpaceYGO
             Category = src.Category;
             Series = src.Series;
             Description = src.Description;
+            Setcodes = src.Setcodes;
+            Attack = src.Attack;
             TexturePath = src.TexturePath;
             Weight = src.Weight;
             AllowedMask = src.AllowedMask;
@@ -67,6 +77,8 @@ namespace DeepSpaceYGO
             Rarity = rarity;
             BasePrice = price;
             SpecialFinish = finish;
+            Print = src.Print;
+            Unresolved = src.Unresolved;
         }
 
         internal void BindSpecial(FinishKind finish, int baseRank, float priceMult, float dropMult)
@@ -79,25 +91,34 @@ namespace DeepSpaceYGO
 
         public bool AllowsRank(int rank) => rank >= 0 && rank < 8 && (AllowedMask & (1 << rank)) != 0;
 
-        public bool IsSpecialPrint => SpecialFinish != FinishKind.None ||
-            (CapabilityFinish != FinishKind.None && FinishBaseRank == CardPool.Rank(this));
+        internal static int ParseAttack(string description)
+        {
+            if (string.IsNullOrEmpty(description)) return -1;
+            int at = description.IndexOf("ATK", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return -1;
+            int i = at + 3;
+            if (i >= description.Length || description[i] == '?') return -1;
+            int value = 0;
+            bool any = false;
+            while (i < description.Length && description[i] >= '0' && description[i] <= '9')
+            {
+                any = true;
+                value = checked(value * 10 + (description[i] - '0'));
+                i++;
+            }
+            return any ? value : -1;
+        }
 
-        public FinishKind ActiveFinish =>
-            SpecialFinish != FinishKind.None
-                ? SpecialFinish
-                : (CapabilityFinish != FinishKind.None && FinishBaseRank == CardPool.Rank(this)
-                    ? CapabilityFinish
-                    : FinishKind.None);
+        public bool IsSpecialPrint => Print != PrintKind.Standard;
+
+        public FinishKind ActiveFinish => FinishKind.None;
 
         public string DisplayRarity
         {
             get
             {
-                var fin = ActiveFinish;
-                if (fin == FinishKind.CR) return Rarity + " · CR";
-                if (fin == FinishKind.HR) return Rarity + " · HR";
-                if (fin == FinishKind.GR) return Rarity + " · GR";
-                return Rarity;
+                string mark = PrintIssue.Label(Print);
+                return string.IsNullOrEmpty(mark) ? Rarity : Rarity + " · " + mark;
             }
         }
 
@@ -107,17 +128,39 @@ namespace DeepSpaceYGO
                 throw new InvalidOperationException($"{Id} has no real print at rank {rank}");
             string rarity = CardPool.Grades[rank];
             int price = CardPool.PriceForRank(rank, Id);
-            var finish = FinishKind.None;
-            if (CapabilityFinish != FinishKind.None && FinishBaseRank == rank)
-            {
-                finish = CapabilityFinish;
-                price = Math.Max(1, (int)Math.Round(price * PriceMult));
-            }
-            if (Rarity == rarity && SpecialFinish == finish && BasePrice == price) return this;
-            return new Card(this, rarity, price, finish);
+            if (Rarity == rarity && SpecialFinish == FinishKind.None && BasePrice == price && Print == PrintKind.Standard)
+                return this;
+            var printed = new Card(this, rarity, price, FinishKind.None);
+            printed.Print = PrintKind.Standard;
+            return printed;
+        }
+
+        public Card WithPrint(PrintKind print)
+        {
+            if (Print == print) return this;
+            var printed = new Card(this, Rarity, BasePrice, FinishKind.None);
+            printed.Print = print;
+            return printed;
         }
 
         public override string ToString() => $"{DisplayRarity} {Name}({Type})";
+
+        // Display-only stand-in. Never inserted into CardPool and never written back to storage.
+        internal static Card CreateUnresolved(string cardId, int rank, PrintKind print, string reason)
+        {
+            string id = string.IsNullOrEmpty(cardId) ? "?" : cardId;
+            string rarity = rank >= 0 && rank < CardPool.Grades.Length ? CardPool.Grades[rank] : "";
+            var card = new Card(new[] { id, id, "", rarity, "0", "0", "", reason ?? "", "", "未知" }, 0, 0);
+            return print == PrintKind.Standard ? card : card.WithPrint(print);
+        }
+
+        internal bool Unresolved { get; private set; }
+
+        internal Card MarkUnresolved()
+        {
+            Unresolved = true;
+            return this;
+        }
     }
 
     internal sealed class CardPool
@@ -163,6 +206,23 @@ namespace DeepSpaceYGO
         private static bool Number(string text, out int value) =>
             int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
+        private static int[] ParseSetcodes(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return Array.Empty<int>();
+            var list = new List<int>();
+            foreach (var raw in text.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = raw.Trim();
+                if (p.Length == 0) continue;
+                int value;
+                bool ok = (p.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                    ? int.TryParse(p.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value)
+                    : int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                if (ok && value != 0) list.Add(value);
+            }
+            return list.Count > 0 ? list.ToArray() : Array.Empty<int>();
+        }
+
         private static int ParseAllowedMask(string text, int fallbackRank)
         {
             int mask = 0;
@@ -186,8 +246,6 @@ namespace DeepSpaceYGO
 
         private int EffectiveWeight(Card card, int grade)
         {
-            if (card.CapabilityFinish != FinishKind.None && card.FinishBaseRank == grade && card.DropWeightMult < 0.999f)
-                return Math.Max(1, (int)Math.Round(card.Weight * card.DropWeightMult));
             return card.Weight;
         }
 
@@ -273,20 +331,34 @@ namespace DeepSpaceYGO
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             const string header = "id,name,type,rarity,base_price,weight";
             string trimmed = cards?.TrimStart('\uFEFF') ?? "";
-            bool hasCardType = trimmed.StartsWith(header + ",texture_path,description,allowed_ranks,card_type", StringComparison.Ordinal);
+            bool hasSetcodes = trimmed.StartsWith(header + ",texture_path,description,allowed_ranks,card_type,setcodes", StringComparison.Ordinal);
+            bool hasCardType = hasSetcodes || trimmed.StartsWith(header + ",texture_path,description,allowed_ranks,card_type", StringComparison.Ordinal);
             bool hasAllowed = hasCardType || trimmed.StartsWith(header + ",texture_path,description,allowed_ranks", StringComparison.Ordinal);
             bool hasDesc = hasAllowed || trimmed.StartsWith(header + ",texture_path,description", StringComparison.Ordinal);
             bool mapped = hasDesc || trimmed.StartsWith(header + ",texture_path", StringComparison.Ordinal);
-            string expectedHeader = hasCardType
-                ? header + ",texture_path,description,allowed_ranks,card_type"
-                : (hasAllowed
-                    ? header + ",texture_path,description,allowed_ranks"
-                    : (hasDesc ? header + ",texture_path,description" : (mapped ? header + ",texture_path" : header)));
+            string expectedHeader = hasSetcodes
+                ? header + ",texture_path,description,allowed_ranks,card_type,setcodes"
+                : (hasCardType
+                    ? header + ",texture_path,description,allowed_ranks,card_type"
+                    : (hasAllowed
+                        ? header + ",texture_path,description,allowed_ranks"
+                        : (hasDesc ? header + ",texture_path,description" : (mapped ? header + ",texture_path" : header))));
             var lines = Lines(cards, "cards.csv", expectedHeader);
             for (int i = 1; i < lines.Length; i++)
             {
                 string[] f;
-                if (hasCardType)
+                if (hasSetcodes)
+                {
+                    var parts = lines[i].Split(',');
+                    if (parts.Length < 11) throw new FormatException($"cards.csv line {i + 1}: invalid card");
+                    f = new string[11];
+                    for (int k = 0; k < 7; k++) f[k] = parts[k].Trim();
+                    f[10] = parts[parts.Length - 1].Trim();
+                    f[9] = parts[parts.Length - 2].Trim();
+                    f[8] = parts[parts.Length - 3].Trim();
+                    f[7] = string.Join(",", parts, 7, parts.Length - 10).Trim();
+                }
+                else if (hasCardType)
                 {
                     var parts = lines[i].Split(',');
                     if (parts.Length < 10) throw new FormatException($"cards.csv line {i + 1}: invalid card");
@@ -308,7 +380,7 @@ namespace DeepSpaceYGO
                 else
                     f = Array.ConvertAll(hasDesc ? lines[i].Split(',', 8) : lines[i].Split(','), s => s.Trim());
 
-                int expectedCols = hasCardType ? 10 : (hasAllowed ? 9 : (hasDesc ? 8 : (mapped ? 7 : 6)));
+                int expectedCols = hasSetcodes ? 11 : (hasCardType ? 10 : (hasAllowed ? 9 : (hasDesc ? 8 : (mapped ? 7 : 6))));
                 if ((f.Length != 6 && f.Length != expectedCols) || !Number(f[5], out int weight) || weight <= 0 ||
                     f[0].Length == 0 || f[1].Length == 0 || f[2].Length != 1 ||
                     !"暗光地水炎风神魔罠无草火雷超斗恶钢龙".Contains(f[2]) || !Number(f[4], out int price) || price <= 0)
@@ -319,7 +391,8 @@ namespace DeepSpaceYGO
                 int allowed = ParseAllowedMask(hasAllowed ? f[8] : "", grade);
                 if ((allowed & (1 << grade)) == 0)
                     allowed |= 1 << grade;
-                var card = new Card(f, price, allowed);
+                int[] setcodes = hasSetcodes ? ParseSetcodes(f[10]) : Array.Empty<int>();
+                var card = new Card(f, price, allowed, setcodes);
                 cardsByIndex.Add(card);
                 byId.Add(card.Id, card);
                 for (int g = 0; g < Grades.Length; g++)
@@ -361,11 +434,31 @@ namespace DeepSpaceYGO
             throw new InvalidOperationException("Invalid card weight");
         }
 
-        public Card[] DrawWithLuck(Random random, int luck, Market market, League league)
+        public int SlotScale => slotScale;
+
+        public int BaseSlotWeight(int slot, int grade)
         {
-            var first = Draw(random);
+            if (slot < 0 || slot > 4 || grade < 0 || grade >= Grades.Length) return 0;
+            int prev = grade == 0 ? 0 : thresholds[slot, grade - 1];
+            return thresholds[slot, grade] - prev;
+        }
+
+        public int[] AdjustedSlotWeights(int slot, float rareWeightMult)
+        {
+            var weights = new int[Grades.Length];
+            for (int g = 0; g < Grades.Length; g++)
+                weights[g] = BaseSlotWeight(slot, g);
+            return LuckyMilestone.AdjustRankWeights(weights, rareWeightMult, slotScale);
+        }
+
+        public Card[] DrawWithLuck(Random random, int luck, Market market, League league) =>
+            DrawWithLuck(random, luck, market, league, 1f);
+
+        public Card[] DrawWithLuck(Random random, int luck, Market market, League league, float rareWeightMult)
+        {
+            var first = Draw(random, rareWeightMult);
             if (luck == 0 || random.NextDouble() >= Math.Min(1d, Math.Abs((double)luck) / 100d)) return first;
-            var second = Draw(random);
+            var second = Draw(random, rareWeightMult);
             long Value(Card[] pack)
             {
                 long total = 0;
@@ -377,14 +470,30 @@ namespace DeepSpaceYGO
             return (luck > 0 ? difference > 0 : difference < 0) ? second : first;
         }
 
-        public Card[] Draw(Random random)
+        public Card[] Draw(Random random) => Draw(random, 1f);
+
+        public Card[] Draw(Random random, float rareWeightMult)
         {
             var pack = new Card[5];
             for (int s = 0; s < pack.Length; s++)
             {
+                int[] adjusted = rareWeightMult > 1f ? AdjustedSlotWeights(s, rareWeightMult) : null;
                 int roll = random.Next(slotScale);
                 int grade = 0;
-                while (roll >= thresholds[s, grade]) grade++;
+                if (adjusted == null)
+                {
+                    while (roll >= thresholds[s, grade]) grade++;
+                }
+                else
+                {
+                    int cumulative = 0;
+                    grade = Grades.Length - 1;
+                    for (int g = 0; g < Grades.Length; g++)
+                    {
+                        cumulative += adjusted[g];
+                        if (roll < cumulative) { grade = g; break; }
+                    }
+                }
                 pack[s] = DrawGrade(grade, random);
             }
             return pack;

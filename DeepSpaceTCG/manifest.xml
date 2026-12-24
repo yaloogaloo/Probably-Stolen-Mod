@@ -3,8 +3,8 @@
   <ID>deep_space_tcg</ID>
   <Name>Deep Space TCG</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.6.70</ModVersion>
-  <Description>Deep Space TCG v0.6.70 — packs.json expansion collections, dynamic card/UI/NPC favorite merge, and repaired high-rarity foil masks.</Description>
+  <ModVersion>0.7.4</ModVersion>
+  <Description>Deep Space TCG v0.7.4 — SR booster pack, and a Christmas mentor gift on December 24 and 25.</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
   <Dependencies />

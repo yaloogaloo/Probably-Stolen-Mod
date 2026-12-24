@@ -81,6 +81,10 @@ namespace DeepSpaceTCG
         internal void QuickOpenPacks(IList<GameItem> packs)
         {
             if (!enabled || busy || playing != null || packs == null || packs.Count == 0) return;
+            var destination = OpeningBook();
+            BinderStorage receipt = null;
+            var depositedCards = new List<Card>();
+            bool full = false;
             busy = true;
             var pages = new List<PackPage>(packs.Count);
             try
@@ -92,7 +96,18 @@ namespace DeepSpaceTCG
                     var drawn = DrawOpening(pack);
                     if (drawn == null || drawn.Length == 0) continue;
                     bool premium = pack.identifier == Market.PremiumPack;
-                    if (!Consume(pack)) continue;
+                    var packDest = destination;
+                    if (!DeliverOpening(pack, drawn, ref packDest)) { full = true; break; }
+                    if (packDest != null)
+                    {
+                        destination = packDest;
+                        receipt = packDest;
+                        depositedCards.AddRange(drawn);
+                    }
+                    else
+                    {
+                        destination = null;
+                    }
                     int maxRank = 0;
                     long total = 0;
                     for (int k = 0; k < drawn.Length; k++)
@@ -108,7 +123,12 @@ namespace DeepSpaceTCG
             }
             finally { busy = false; }
 
-            if (pages.Count == 0) return;
+            if (pages.Count == 0)
+            {
+                if (full) Report(L.Ui("Interaction.full"));
+                return;
+            }
+            OpeningDelivered(pages.SelectMany(p=>p.Cards));
             pages.Sort((a, b) =>
             {
                 int cmp = b.MaxRank.CompareTo(a.MaxRank);
@@ -118,7 +138,7 @@ namespace DeepSpaceTCG
             int previous = ModHelper.GetModDataInt(id, LuckyCountKey, 0);
             int opened = (int)Math.Min(int.MaxValue, (long)previous + pages.Count);
             ModHelper.SetModDataInt(id, LuckyCountKey, opened);
-            var show = new TearShow(this, null, null, null, pages);
+            var show = new TearShow(this, null, null, null, pages, receipt, depositedCards.Count > 0 ? depositedCards : null);
             if (show.Closed) return;
             playing = show;
             show.Show();

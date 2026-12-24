@@ -10,7 +10,7 @@ namespace DeepSpaceYGO
 {
     public sealed partial class Entry
     {
-        private sealed class TearShow
+        private sealed partial class TearShow
         {
             const int N = 32, FoilCount = 12;
             const float W = 220, H = 380, Cut = 42;
@@ -49,23 +49,22 @@ namespace DeepSpaceYGO
             // 8 tiers: C, U, R, RR, AR, SR, SAR(iridescent), UR(dark gold)
             // Main slot colors (overflow also samples multi-stop grades below).
             readonly Color[] lights = {
-                RGB(0xdcecff), RGB(0xdcecff), RGB(0x38BDF8), RGB(0xA855F7),
-                RGB(0x4ADE80), RGB(0xE11D1D), White, RGB(0xC98216)
+                RGB(0xdcecff), RGB(0xdcecff), RGB(0x38BDF8), RGB(0xE0B040),
+                RGB(0xC48A3A), RGB(0xD7E4F4), RGB(0xC81E24), RGB(0xC98216)
             };
             // Overflow grades: outer → main → (mid) → highlight core. Motion untouched.
             // Mid tiers: slightly deeper outer / hotter core for one-glance rarity ID.
             static readonly Color[] overflowR = { RGB(0x154A86), RGB(0x38BDF8), RGB(0xF5FCFF) };
-            static readonly Color[] overflowRR = { RGB(0x5B21B6), RGB(0xA855F7), RGB(0xFBFAFF) };
-            static readonly Color[] overflowAR = { RGB(0x16A34A), RGB(0x4ADE80), RGB(0xF7FFFB) };
-            static readonly Color[] overflowSR = { RGB(0x780000), RGB(0xE11D1D), RGB(0xFEF08A) };
+            static readonly Color[] overflowRR = { RGB(0x8A5A12), RGB(0xE0B040), RGB(0xFFF6D2) };
+            static readonly Color[] overflowAR = { RGB(0x6A3E16), RGB(0xC48A3A), RGB(0xF6E2BE) };
+            static readonly Color[] overflowSR = { RGB(0x6B7C93), RGB(0xD7E4F4), RGB(0xFFFFFF) };
             static readonly Color[] overflowSAR = {
-                RGB(0x93C5FD), RGB(0xC4B5FD), RGB(0xF9A8D4),
-                RGB(0xFDE68A), RGB(0xA7F3D0), RGB(0xFFFFFF)
+                RGB(0x7A1014), RGB(0xC81E24), RGB(0xE8EEF6), RGB(0xFFFFFF)
             };
             static readonly Color[] overflowUR = {
                 RGB(0x6B3A08), RGB(0xC98216), RGB(0xF5C754), RGB(0xFFFBEB)
             };
-            static readonly Color[] moteSAR = { RGB(0xFFFFFF), RGB(0xE0F2FE), RGB(0xFCE7F3) };
+            static readonly Color[] moteSAR = { RGB(0xFFFFFF), RGB(0xE8EEF6), RGB(0xF2C4C6) };
 
             static Color SampleStops(Color[] stops, float t)
             {
@@ -88,8 +87,8 @@ namespace DeepSpaceYGO
                     case 4: return SampleStops(overflowAR, a);
                     case 5: return SampleStops(overflowSR, along);
                     case 6:
-                        // Keep pastel iridescent; slight silver-white unify so beams cohere.
-                        return Color.Lerp(SampleStops(overflowSAR, phase), White, .12f + .18f * along);
+                        // Crimson starlight with cold-silver cores; motion still samples the phase.
+                        return Color.Lerp(SampleStops(overflowSAR, phase), White, .10f + .16f * along);
                     case 7: return SampleStops(overflowUR, along);
                     default: return lights[Mathf.Clamp(tier, 0, lights.Length - 1)];
                 }
@@ -100,9 +99,9 @@ namespace DeepSpaceYGO
             {
                 switch (tier)
                 {
-                    case 3: return Color.Lerp(RGB(0xC084FC), RGB(0xF5F3FF), (i * .37f) % 1f);
-                    case 4: return Color.Lerp(RGB(0x86EFAC), RGB(0xF0FDF4), (i * .37f) % 1f);
-                    case 5: return overflowSR[overflowSR.Length - 1];
+                    case 3: return Color.Lerp(RGB(0xE0B040), RGB(0xFFF6D2), (i * .37f) % 1f);
+                    case 4: return Color.Lerp(RGB(0xC48A3A), RGB(0xF6E2BE), (i * .37f) % 1f);
+                    case 5: return Color.Lerp(RGB(0xD7E4F4), RGB(0xFFFFFF), (i * .37f) % 1f);
                     case 6: return moteSAR[i % moteSAR.Length];
                     case 7: return Color.Lerp(RGB(0xFFE082), RGB(0xFFF8DC), (i * .618f) % 1f);
                     default: return White;
@@ -132,6 +131,7 @@ namespace DeepSpaceYGO
             float lastAccentTime = -10f;
             float zipEnd;
             bool consumed, settled, disposed;
+            readonly int openingSession;
             float age, finish;
             Image flash;
             RawImage seamCore; // soft-feathered seal filament only; geometry fixed after create
@@ -139,16 +139,39 @@ namespace DeepSpaceYGO
             TextMeshProUGUI binderLabel,totalLabel;
             public bool Closed => disposed || ui == null || ui.OverlayRoot == null;
 
-            public TearShow(Entry owner, GameItem pack, string skin, Batch demo)
+            public TearShow(Entry owner, GameItem pack, string skin, Batch demo, List<PackPage> pages = null)
             {
+                this.pages = pages;
                 this.owner = owner;
                 this.pack = pack;
+                openingSession = owner.BeginOpeningSession();
+                owner.HoldOpeningPointer(1);
                 ui = CardUI.CreateOverlay(owner.art, "TCG_TearOverlay", 1100, 560, 850, 0.78f, OnCloseCleanup);
-                if (ui == null) { disposed = true; return; }
+                if (pages != null)
+                {
+                    allCards = pages.SelectMany(p => p.Cards).ToList();
+                    consumed = true;
+                }
+                if (ui == null)
+                {
+                    if (allCards != null) owner.CommitOpening(openingSession, allCards, false);
+                    disposed = true;
+                    return;
+                }
                 var p = ui.Body;
 
                 canvas = ui.OverlayRoot.GetComponent<Canvas>();
                 camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+                if (pages != null)
+                {
+                    try { ShowPage(0); }
+                    catch
+                    {
+                        Dispose();
+                        throw;
+                    }
+                    return;
+                }
                 grip=Node(p,440,90,W,H);
                 pouch=Node(grip,0,0,W,H);
                 pouchAlpha=pouch.gameObject.AddComponent<CanvasGroup>();
@@ -270,7 +293,7 @@ namespace DeepSpaceYGO
                 else
                 {
                     var drawn = owner.DrawOpening().ToList();
-                    var fresh = new HashSet<string>(drawn.Where(c => !owner.album.Known.Contains(c.Id)).Select(c => c.Id));
+                    var fresh = new HashSet<string>(drawn.Where(c => !owner.discovery.Known.Contains(c.Id)).Select(c => c.Id));
                     batch = new Batch(drawn, fresh, "", false);
                 }
                 ranks=batch.Cards.Select(c=>CardPool.Rank(c)).ToArray();
@@ -283,7 +306,7 @@ namespace DeepSpaceYGO
                 tray=Box(ui.Body,20,66,1060,428,RGB(0x211c19)).rectTransform;
                 trayBasePos=tray.anchoredPosition;
                 tray.SetAsFirstSibling();
-                glow.transform.SetAsFirstSibling();
+                if (glow != null) glow.transform.SetAsFirstSibling();
                 trayAlpha = tray.gameObject.AddComponent<CanvasGroup>();
                 trayAlpha.alpha = 0;
                 tray.gameObject.SetActive(false);
@@ -305,6 +328,7 @@ namespace DeepSpaceYGO
             public void Show()
             {
                 if(Closed) return;
+                ItemMultiSelectHandler.current?.Cancel();
                 OverlayHandler.current?.HideTooltip();
                 TooltipManager._instance?.HideTooltip();
                 CustomUIManager.Instance?.HideTooltip(null);
@@ -312,6 +336,8 @@ namespace DeepSpaceYGO
 
             void CloseShow()
             {
+                owner.HoldOpeningPointer(1);
+                owner.ArmOpeningLeftReleaseGuard();
                 if (ui != null) ui.CloseOverlay();
                 else OnCloseCleanup();
             }
@@ -324,11 +350,13 @@ namespace DeepSpaceYGO
             public void Dispose(bool settle=true)
             {
                 if (disposed) return;
+                owner.HoldOpeningPointer(1);
+                owner.ArmOpeningLeftReleaseGuard();
                 disposed = true;
-                if (settle && consumed && !settled && !batch.Demo)
+                if (settle && consumed && !settled && batch?.Demo != true)
                 {
                     settled = true;
-                    owner.StoreCardsIntoBinder(batch.Cards);
+                    owner.CommitOpening(openingSession, SettlementCards, false);
                 }
                 if (flash != null) UnityEngine.Object.Destroy(flash.gameObject);
                 if (ui != null && ui.OverlayRoot != null) UnityEngine.Object.Destroy(ui.OverlayRoot);
@@ -337,12 +365,13 @@ namespace DeepSpaceYGO
 
             void SettleToBinder()
             {
+                owner.LogOpeningInput(settled ? "binder-repeat" : "binder-click", "Mouse0");
                 if (settled) { CloseShow(); return; }
                 settled = true;
-                if (!batch.Demo)
+                if (batch?.Demo != true)
                 {
-                    owner.StoreCardsIntoBinder(batch.Cards);
-                    owner.log.Log("已将 5 张新开卡牌存入游戏王卡册");
+                    owner.CommitOpening(openingSession, SettlementCards, true);
+                    owner.log.Log($"已将 {SettlementCards.Count} 张新开卡牌存入游戏王卡册");
                 }
                 CloseShow();
             }
@@ -351,22 +380,7 @@ namespace DeepSpaceYGO
             {
                 if (settled) { CloseShow(); return; }
                 settled = true;
-                if (!batch.Demo)
-                {
-                    int placed = 0;
-                    var overflow = new List<Card>();
-                    foreach (var c in batch.Cards)
-                    {
-                        if (owner.PlaceCardToBagOrCounter(c)) placed++;
-                        else overflow.Add(c);
-                    }
-                    owner.Remember(batch.Cards);
-                    if (overflow.Count > 0)
-                    {
-                        owner.StoreCardsIntoBinder(overflow);
-                        owner.log.Log($"已放入背包/柜台 {placed} 张，空间不足的 {overflow.Count} 张已自动转存卡册。");
-                    }
-                }
+                if (batch?.Demo != true) owner.CommitOpening(openingSession, SettlementCards, false);
                 CloseShow();
             }
 
@@ -543,8 +557,12 @@ namespace DeepSpaceYGO
                         Box(tray,x,y,6,2,RGB(0xc9a779));
                     }
                 for(int i=0;i<3;i++) Box(tray,40+i*6,26,3,26,amber);
-                var heading=Label(tray,"总价值",70,13,96,52,21,RGB(0xe5cfaa));
-                heading.overflowMode=TextOverflowModes.Overflow;
+                if (pages?.Count > 1) PageSummary();
+                else
+                {
+                    var heading=Label(tray,"总价值",70,13,96,52,21,RGB(0xe5cfaa));
+                    heading.overflowMode=TextOverflowModes.Overflow;
+                }
                 binderLabel=ui.BinderButton(tray,SettleToBinder);
                 var close=Box(tray,1001,18,40,42,RGB(0x594332));
                 Click(close,SettleToBag);
@@ -587,13 +605,33 @@ namespace DeepSpaceYGO
                 CreateTray();
                 Frame();
                 yield return 0;
-                var cardBack=owner.art.CardBack();
+                foreach (int step in BuildResultCards()) yield return step;
+                BuildTotal();
+                var flashRect = Node(ui.Body, 0, 0, 960, 960);
+                flashRect.anchorMin = flashRect.anchorMax = new Vector2(.5f, .5f);
+                flashRect.pivot = new Vector2(0.5f, 0.5f);
+                flashRect.anchoredPosition = Vector2.zero;
+                impactFlash = flashRect.gameObject.AddComponent<RawImage>();
+                impactFlash.texture = owner.art.Glow();
+                impactFlash.color = Color.clear;
+                impactFlash.raycastTarget = false;
+                impactFlash.rectTransform.localScale = Vector3.one * 0.35f;
+                impactFlash.transform.SetAsLastSibling();
+                if (peak == 7 && ui.OverlayRoot != null)
+                {
+                    flash = Box(ui.OverlayRoot.transform, -4000, -4000, 8000, 8000, Color.clear);
+                    flash.rectTransform.anchorMin = flash.rectTransform.anchorMax = new Vector2(.5f, .5f);
+                }
+            }
+
+            IEnumerable<int> BuildResultCards()
+            {
+                var cardBack=pages == null ? owner.art.CardBack() : null;
                 hasBack=cardBack!=null;
-                if(!hasBack) owner.log.Warning("Missing Textures/card_back.png; using scaled reveal");
-                // Create UR back-layer radial rings & gold foil specks before slots so they sit strictly behind card art & text.
+                if(pages == null && !hasBack) owner.log.Warning("Missing Textures/card_back.png; using scaled reveal");
                 for (int i = 0; i < 5; i++)
                 {
-                    if (ranks[i] != 7) continue;
+                    if (pages != null || ranks[i] != 7) continue;
                     var urRect = Node(tray, 0, 0, 220f, 220f);
                     urRect.pivot = new Vector2(0.5f, 0.5f);
                     urRect.anchoredPosition = new Vector2(120f + 205f * i, -223f);
@@ -605,7 +643,7 @@ namespace DeepSpaceYGO
                 for (int k = 0; k < FoilCount; k++)
                 {
                     foilTimer[k] = -1f;
-                    if (peak != 7) continue;
+                    if (pages != null || peak != 7) continue;
                     goldFoils[k] = Box(tray, 0, 0, 4, 4, Color.clear);
                     goldFoils[k].raycastTarget = false;
                 }
@@ -614,7 +652,7 @@ namespace DeepSpaceYGO
                 {
                     var c=batch.Cards[i];
                     float x=30+i*205;
-                    int price=owner.market.Price(c,owner.market.Premium(owner.league.StatusOf(c,owner.pool)));
+                    int price=owner.CardMarketPrice(c);
                     cardPrices[i]=price;
                     shadows[i]=Node(tray,x-12,326,204,52).gameObject.AddComponent<RawImage>();
                     shadows[i].texture=owner.art.Glow();
@@ -633,8 +671,7 @@ namespace DeepSpaceYGO
                     }
                     var face=rims[i]=ui.Face(slot,c,0,0,1);
                     Click(face,()=>owner.ShowCardZoom(c));
-                    // Dynamic foil on tear results; slot already owns hover tilt.
-                    YgoFoilFx.ApplyFoil(face.transform, CardPool.Rank(c), 140, 202, enableTilt: false, finishType: (int)c.ActiveFinish);
+                    YgoFoilFx.ApplyFoil(face.transform, CardPool.Rank(c), 140, 202, enableTilt: false, finishType: (int)c.Print);
                     if(CardPool.Rank(c)==6)
                     {
                         for(int k=0;k<8;k++)
@@ -659,6 +696,10 @@ namespace DeepSpaceYGO
                     }
                     if(i<4) yield return i+1;
                 }
+            }
+
+            void BuildTotal()
+            {
                 totalLabel=Label(tray,"0¢",178,11,440,54,33,RGB(0xffd37e));
                 totalLabel.alignment=TextAlignmentOptions.MidlineLeft;
                 totalLabel.alpha=0f;
@@ -666,21 +707,6 @@ namespace DeepSpaceYGO
                 targetTotal=0;
                 displayedTotal=0f;
                 lastShownTotal=0;
-                var flashRect = Node(ui.Body, 0, 0, 960, 960);
-                flashRect.anchorMin = flashRect.anchorMax = new Vector2(.5f, .5f);
-                flashRect.pivot = new Vector2(0.5f, 0.5f);
-                flashRect.anchoredPosition = Vector2.zero;
-                impactFlash = flashRect.gameObject.AddComponent<RawImage>();
-                impactFlash.texture = owner.art.Glow();
-                impactFlash.color = Color.clear;
-                impactFlash.raycastTarget = false;
-                impactFlash.rectTransform.localScale = Vector3.one * 0.35f;
-                impactFlash.transform.SetAsLastSibling();
-                if (peak == 7 && ui.OverlayRoot != null)
-                {
-                    flash = Box(ui.OverlayRoot.transform, -4000, -4000, 8000, 8000, Color.clear);
-                    flash.rectTransform.anchorMin = flash.rectTransform.anchorMax = new Vector2(.5f, .5f);
-                }
             }
 
             void PlayReveal(float before)
@@ -904,6 +930,7 @@ namespace DeepSpaceYGO
                 age+=dt;
                 var area=((RectTransform)ui.OverlayRoot.transform).rect;
                 ui.Body.localScale=Vector3.one*Mathf.Min(1,Mathf.Min(area.width/1100,area.height/560));
+                if (pages != null) { TickPage(dt); return; }
                 if(assembly!=null || age<.32f)
                 {
                     grip.localScale=Vector3.one*Mathf.SmoothStep(.28f,1,age/.32f);

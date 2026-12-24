@@ -16,7 +16,7 @@ namespace DeepSpaceYGO
 
     // Foil craft: texture-driven UI shader from ygo_foil.bundle (default).
     // LegacyFallback: CPU uGUI overlays. Off: no foil.
-    // Dynamic tilt: zoom preview & tear results only. Album list stays static.
+    // Dynamic tilt is independent of foil rank. Album sleeves and zoom share the same rigid card transform.
     internal static class YgoFoilFx
     {
         /// <summary>Single switch for foil backend — change here (or at runtime) without touching UI call sites.</summary>
@@ -43,9 +43,11 @@ namespace DeepSpaceYGO
         static Texture2D relief, secret, prismatic, sheen, dots, spotlight, rainbow;
         static AssetBundle foilBundle;
         static Shader foilShader;
+        internal static Shader upstreamShader;
         static Material foilTemplate;
         static Texture2D stamp20Tex;
         static Texture2D stamp25Tex;
+        static Texture2D upstreamStampTex;
         static Texture2D foilCrossTex;
         static Texture2D foilDiagTex;
         static Texture2D foilSparkleTex;
@@ -57,6 +59,11 @@ namespace DeepSpaceYGO
         static Texture2D foilV3DiagTex;
         static Texture2D foilV3OrthoTex;
         static Texture2D foilV4GlitterTex;
+        static Texture2D foilMosaicTex;
+        static Texture2D foilSecret2Tex;
+        static Texture2D foilGlintTex;
+        static Texture2D foilBurstTex;
+        static Texture2D foilSilverMetalTex;
         static bool bundleResolved;
         static bool bundleLogged;
 
@@ -153,6 +160,24 @@ namespace DeepSpaceYGO
 
         internal static Texture2D Stamp20Tex => stamp20Tex;
         internal static Texture2D Stamp25Tex => stamp25Tex;
+        internal static Texture2D UpstreamStampTex => upstreamStampTex;
+
+        internal static Texture2D BakePrint(Texture source, int rank, int print)
+        {
+            if (source == null || !UpstreamFoilRecipe.UsesUpstream(rank)) return null;
+            if (!TryGetFoilShader(out _, out _) || upstreamShader == null) return null;
+            if (!UpstreamSerFx.TryCreate(upstreamShader, source, upstreamStampTex, rank, print, out var session)) return null;
+            UpstreamSerFx.Draw(session, 0f, 0f, 1.5f);
+            var prev = RenderTexture.active;
+            RenderTexture.active = session.Rt;
+            var tex = new Texture2D(session.Rt.width, session.Rt.height, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, session.Rt.width, session.Rt.height), 0, 0);
+            tex.Apply(false, false);
+            tex.name = "YgoPrintBake";
+            RenderTexture.active = prev;
+            UpstreamSerFx.Release(session);
+            return tex;
+        }
         internal static Texture2D FoilCrossTex => foilCrossTex;
         internal static Texture2D FoilDiagTex => foilDiagTex;
         internal static Texture2D FoilSparkleTex => foilSparkleTex;
@@ -164,6 +189,11 @@ namespace DeepSpaceYGO
         internal static Texture2D FoilV3DiagTex => foilV3DiagTex;
         internal static Texture2D FoilV3OrthoTex => foilV3OrthoTex;
         internal static Texture2D FoilV4GlitterTex => foilV4GlitterTex;
+        internal static Texture2D FoilMosaicTex => foilMosaicTex;
+        internal static Texture2D FoilSecret2Tex => foilSecret2Tex;
+        internal static Texture2D FoilGlintTex => foilGlintTex;
+        internal static Texture2D FoilBurstTex => foilBurstTex;
+        internal static Texture2D FoilSilverMetalTex => foilSilverMetalTex;
 
         public static Texture2D ReliefTex => relief ??= BuildRelief();
         public static Texture2D SecretTex => secret ??= BuildSecret();
@@ -195,6 +225,22 @@ namespace DeepSpaceYGO
                     LogFallback("ygo_foil.bundle missing or LoadModAssetBundle returned null; using CPU/uGUI foil.");
                     return;
                 }
+
+                upstreamShader = foilBundle.LoadAsset<Shader>("UpstreamSer");
+                if (upstreamShader == null)
+                {
+                    foreach (var s in foilBundle.LoadAllAssets<Shader>())
+                    {
+                        if (s != null && s.name.IndexOf("UpstreamSer", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            upstreamShader = s;
+                            break;
+                        }
+                    }
+                }
+                Debug.Log("[DeepSpaceYGO][FoilDiag] upstreamSer=" +
+                          (upstreamShader != null ? upstreamShader.name : "NULL") +
+                          " supported=" + (upstreamShader != null && upstreamShader.isSupported));
 
                 foilShader = foilBundle.LoadAsset<Shader>("YgoFoilUI");
                 if (foilShader == null) foilShader = foilBundle.LoadAsset<Shader>(ShaderName);
@@ -251,12 +297,18 @@ namespace DeepSpaceYGO
                 foilRainbowTex = FindBundleTex(foilBundle, "foil_rainbow_lut");
                 stamp20Tex = FindBundleTex(foilBundle, "stamp_20th");
                 stamp25Tex = FindBundleTex(foilBundle, "stamp_25th");
+                upstreamStampTex = FindBundleTex(foilBundle, "upstream_stamp");
                 // Rank5-7 Foil V3 sparse lightness carriers (exact names). V2 packs optional/retired.
                 foilV2DiagTex = LoadBundleTexExact(foilBundle, "foil_v2_diag_pack");
                 foilV2OrthoTex = LoadBundleTexExact(foilBundle, "foil_v2_ortho_pack");
                 foilV3DiagTex = LoadBundleTexExact(foilBundle, "foil_v3_diag_light");
                 foilV3OrthoTex = LoadBundleTexExact(foilBundle, "foil_v3_ortho_light");
                 foilV4GlitterTex = LoadBundleTexExact(foilBundle, "ocg_glitter");
+                foilMosaicTex = LoadBundleTexExact(foilBundle, "mosaicfoil");
+                foilSecret2Tex = LoadBundleTexExact(foilBundle, "secretfoil2");
+                foilGlintTex = LoadBundleTexExact(foilBundle, "star_glint");
+                foilBurstTex = LoadBundleTexExact(foilBundle, "star_burst");
+                foilSilverMetalTex = LoadBundleTexExact(foilBundle, "silver_leaf");
                 if (foilTemplate != null)
                 {
                     if (foilCrossTex != null) foilTemplate.SetTexture("_FoilCross", foilCrossTex);
@@ -270,13 +322,30 @@ namespace DeepSpaceYGO
                     if (foilV3DiagTex != null) foilTemplate.SetTexture("_FoilV3Diag", foilV3DiagTex);
                     if (foilV3OrthoTex != null) foilTemplate.SetTexture("_FoilV3Ortho", foilV3OrthoTex);
                     if (foilV4GlitterTex != null) foilTemplate.SetTexture("_FoilV4Glitter", foilV4GlitterTex);
+                    if (foilMosaicTex != null) foilTemplate.SetTexture("_FoilMosaic", foilMosaicTex);
+                    if (foilSecret2Tex != null) foilTemplate.SetTexture("_FoilSecret2", foilSecret2Tex);
+                    if (foilGlintTex != null) foilTemplate.SetTexture("_FoilGlint", foilGlintTex);
+                    if (foilBurstTex != null) foilTemplate.SetTexture("_FoilBurst", foilBurstTex);
+                    if (foilSilverMetalTex != null) foilTemplate.SetTexture("_FoilSilverMetal", foilSilverMetalTex);
                     foilTemplate.SetFloat("_CardAspect", 140f / 202f);
                 }
                 Debug.Log("[DeepSpaceYGO][FoilDiag] bundle textures cross=" + TexInfo(foilCrossTex) +
                           " v3diag=" + TexInfo(foilV3DiagTex) +
                           " v3ortho=" + TexInfo(foilV3OrthoTex) +
                           " rainbowLUT=" + TexInfo(foilRainbowTex) +
+                          " mosaic=" + TexInfo(foilMosaicTex) +
+                          " secret2=" + TexInfo(foilSecret2Tex) +
+                          " glint=" + TexInfo(foilGlintTex) +
+                          " silverMetal=" + TexInfo(foilSilverMetalTex) +
                           " stamp20=" + (stamp20Tex != null) + " stamp25=" + (stamp25Tex != null));
+                if (foilMosaicTex == null || foilSecret2Tex == null || foilGlintTex == null ||
+                    foilBurstTex == null || foilSilverMetalTex == null)
+                    Debug.LogError(TuningPrefix + "ERROR: Rank 5 silver asset textures NULL after bundle load" +
+                                   " mosaic=" + (foilMosaicTex != null) +
+                                   " secret2=" + (foilSecret2Tex != null) +
+                                   " glint=" + (foilGlintTex != null) +
+                                   " burst=" + (foilBurstTex != null) +
+                                   " metal=" + (foilSilverMetalTex != null));
                 if (foilV3DiagTex == null || foilV3OrthoTex == null)
                     Debug.LogError(TuningPrefix + "ERROR: FoilV3 lightness carriers NULL after bundle load" +
                                    " v3diag=" + (foilV3DiagTex != null) +
@@ -289,9 +358,11 @@ namespace DeepSpaceYGO
                 foilTemplate = null;
                 stamp20Tex = null;
                 stamp25Tex = null;
+                upstreamStampTex = null;
                 foilCrossTex = foilDiagTex = foilSparkleTex = foilGrainTex = foilGoldTex = foilRainbowTex = null;
                 foilV2DiagTex = foilV2OrthoTex = null;
                 foilV3DiagTex = foilV3OrthoTex = foilV4GlitterTex = null;
+                foilMosaicTex = foilSecret2Tex = foilGlintTex = foilBurstTex = foilSilverMetalTex = null;
                 LogFallback("ygo_foil.bundle load failed (" + ex.Message + "); using CPU/uGUI foil.");
             }
         }
@@ -434,7 +505,9 @@ namespace DeepSpaceYGO
         {
             ClearChild(card, StaticRoot);
             ClearChild(card, DynamicRoot);
-            if (card == null || rank < 1) return null;
+            if (card == null) return null;
+            // Rank 0 has no foil craft. Tilt still uses the same host transform as higher ranks.
+            if (rank < 1) return enableTilt ? AttachTilt(card, w, h) : null;
 
             if (ActiveFoilBackend == FoilBackend.Off)
             {
@@ -484,11 +557,45 @@ namespace DeepSpaceYGO
         public static YgoFoilHost AttachDynamic(Transform card, int rank, float w, float h, bool enableTilt, int finishType = 0)
             => ApplyFoil(card, rank, w, h, enableTilt, finishType);
 
+        /// <summary>Mouse tilt only. Does not attach foil materials, overlays, or a RenderTexture.</summary>
+        public static YgoFoilHost AttachTilt(Transform card, float w, float h)
+        {
+            if (card == null) return null;
+            var host = card.GetComponent<YgoFoilHost>();
+            if (host == null) host = card.gameObject.AddComponent<YgoFoilHost>();
+            host.BuildTilt(w, h);
+            return host;
+        }
+
+        /// <summary>Drop the previous card's foil session before a sleeve is rebound.</summary>
+        public static void ReleaseCard(Transform card)
+        {
+            if (card == null) return;
+            var hosts = card.GetComponentsInChildren<YgoFoilHost>(true);
+            for (int i = 0; i < hosts.Length; i++)
+            {
+                if (hosts[i] == null) continue;
+                hosts[i].ReleaseNow();
+                UnityEngine.Object.DestroyImmediate(hosts[i]);
+            }
+            DestroyChildNow(card, StaticRoot);
+            DestroyChildNow(card, DynamicRoot);
+            var graphic = FindCardGraphic(card);
+            if (graphic != null) graphic.material = null;
+        }
+
         static void ClearChild(Transform parent, string name)
         {
             if (parent == null) return;
             var old = parent.Find(name);
             if (old != null) UnityEngine.Object.Destroy(old.gameObject);
+        }
+
+        static void DestroyChildNow(Transform parent, string name)
+        {
+            if (parent == null) return;
+            var old = parent.Find(name);
+            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
         }
 
         internal static RawImage Overlay(Transform parent, Texture2D tex, float x, float y, float w, float h, Color color)
@@ -647,6 +754,12 @@ namespace DeepSpaceYGO
         static readonly int IdFoilV3Diag = Shader.PropertyToID("_FoilV3Diag");
         static readonly int IdFoilV3Ortho = Shader.PropertyToID("_FoilV3Ortho");
         static readonly int IdFoilV4Glitter = Shader.PropertyToID("_FoilV4Glitter");
+        static readonly int IdFoilMosaic = Shader.PropertyToID("_FoilMosaic");
+        static readonly int IdFoilSecret2 = Shader.PropertyToID("_FoilSecret2");
+        static readonly int IdFoilGlint = Shader.PropertyToID("_FoilGlint");
+        static readonly int IdFoilBurst = Shader.PropertyToID("_FoilBurst");
+        static readonly int IdFoilSilverMetal = Shader.PropertyToID("_FoilSilverMetal");
+        static readonly int IdSilverTarget = Shader.PropertyToID("_SilverTarget");
         static readonly int IdCardAspect = Shader.PropertyToID("_CardAspect");
         static readonly int IdFoilEnabled = Shader.PropertyToID("_FoilEnabled");
         static readonly int IdTiltSensitivity = Shader.PropertyToID("_TiltSensitivity");
@@ -666,6 +779,12 @@ namespace DeepSpaceYGO
         static readonly int IdV4Coupling = Shader.PropertyToID("_V4Coupling");
         static readonly int IdRestMix = Shader.PropertyToID("_RestMix");
         static readonly int IdDebugView = Shader.PropertyToID("_DebugView");
+        static readonly int IdEnhEnabled = Shader.PropertyToID("_EnhEnabled");
+        static readonly int IdEnhSparkleStrength = Shader.PropertyToID("_EnhSparkleStrength");
+        static readonly int IdEnhSparkleDensity = Shader.PropertyToID("_EnhSparkleDensity");
+        static readonly int IdEnhFleckStrength = Shader.PropertyToID("_EnhFleckStrength");
+        static readonly int IdEnhPearlStrength = Shader.PropertyToID("_EnhPearlStrength");
+        static readonly int IdEnhEdgeStrength = Shader.PropertyToID("_EnhEdgeStrength");
 
         int rank;
         int finishType;
@@ -678,12 +797,47 @@ namespace DeepSpaceYGO
         Image[] frame;
         bool secretLayout;
         bool shaderMode;
+        bool tiltOnly;
         Graphic targetGraphic;
         Material foilMat;
+        RawImage upstreamFace;
+        Texture upstreamSource;
+        UpstreamSerFx.Session upstream;
+
+        public void BuildTilt(float w, float h)
+        {
+            if (upstream != null || foilMat != null) RestoreGraphicMaterial();
+            ClearCpuLayers();
+            rank = 0;
+            finishType = 0;
+            width = w;
+            height = h;
+            tiltEnabled = true;
+            tiltOnly = true;
+            shaderMode = false;
+            root = transform as RectTransform;
+            targetGraphic = YgoFoilFx.FindCardGraphic(transform);
+            tiltX = tiltY = hover = 0f;
+            enabled = true;
+            if (root != null) root.localEulerAngles = Vector3.zero;
+        }
+
+        public void ReleaseNow()
+        {
+            ResetTiltPose();
+            RestoreGraphicMaterial();
+            tiltOnly = false;
+            tiltEnabled = false;
+        }
+
+        internal bool OwnsSource(Texture picture) =>
+            picture != null && upstream != null && upstreamSource == picture;
 
         public void BuildShader(int cardRank, float w, float h, bool enableTilt, int finish = 0)
         {
+            if (upstream != null) RestoreGraphicMaterial();
             ClearCpuLayers();
+            tiltOnly = false;
             rank = cardRank;
             finishType = finish;
             width = w;
@@ -707,6 +861,9 @@ namespace DeepSpaceYGO
                 Build(cardRank, w, h, enableTilt);
                 return;
             }
+
+            if (UpstreamFoilRecipe.UsesUpstream(cardRank) && TryBuildUpstream())
+                return;
 
             try
             {
@@ -792,10 +949,11 @@ namespace DeepSpaceYGO
         internal void ApplyTuningHotReload()
         {
             if (!shaderMode || foilMat == null || targetGraphic == null) return;
-            PushFoilProps(foilMat, rank, finishType, 0f, tiltX, tiltY);
+            float foilTime = rank >= 3 ? Time.unscaledTime : 0f;
+            PushFoilProps(foilMat, rank, finishType, foilTime, tiltX, tiltY);
             var draw = targetGraphic.materialForRendering;
             if (draw != null && draw != foilMat)
-                PushFoilProps(draw, rank, finishType, 0f, tiltX, tiltY);
+                PushFoilProps(draw, rank, finishType, foilTime, tiltX, tiltY);
             targetGraphic.SetMaterialDirty();
             PushToCanvasRendererCopies();
         }
@@ -811,7 +969,8 @@ namespace DeepSpaceYGO
                 var active = renderer.GetMaterial(i);
                 if (active == null || active == foilMat) continue;
                 if (active.shader != foilMat.shader) continue;
-                PushFoilProps(active, rank, finishType, 0f, tiltX, tiltY);
+                float foilTime = rank >= 3 ? Time.unscaledTime : 0f;
+                PushFoilProps(active, rank, finishType, foilTime, tiltX, tiltY);
             }
         }
 
@@ -822,6 +981,14 @@ namespace DeepSpaceYGO
             mat.SetFloat(IdFinish, finish);
             mat.SetVector(IdTilt, new Vector4(tx, ty, 0f, 0f));
             mat.SetFloat(IdTime, time);
+            mat.SetFloat("_CrystalMode", 0f);
+            mat.SetFloat("_CrystalStrength", 1f);
+            mat.SetFloat("_CrystalDensity", 1f);
+            mat.SetFloat("_CrystalSpectrum", 1f);
+            mat.SetFloat("_CrystalMetal", 1f);
+            mat.SetFloat("_CrystalParticle", 1f);
+            mat.SetFloat("_FoilCandidate", cardRank >= 3 ? 1f : 0f);
+            mat.SetFloat(IdSilverTarget, cardRank == 5 ? 1f : 0f);
             mat.SetVector(IdArt, YgoFoilFx.ArtRectBl);
             mat.SetVector(IdName, YgoFoilFx.NameRectBl);
             mat.SetVector(IdStampRect, YgoFoilFx.StampRectBl);
@@ -838,6 +1005,14 @@ namespace DeepSpaceYGO
             if (YgoFoilFx.FoilV3DiagTex != null) mat.SetTexture(IdFoilV3Diag, YgoFoilFx.FoilV3DiagTex);
             if (YgoFoilFx.FoilV3OrthoTex != null) mat.SetTexture(IdFoilV3Ortho, YgoFoilFx.FoilV3OrthoTex);
             if (cardRank >= 5 && YgoFoilFx.FoilV4GlitterTex != null) mat.SetTexture(IdFoilV4Glitter, YgoFoilFx.FoilV4GlitterTex);
+            if (cardRank == 5)
+            {
+                if (YgoFoilFx.FoilMosaicTex != null) mat.SetTexture(IdFoilMosaic, YgoFoilFx.FoilMosaicTex);
+                if (YgoFoilFx.FoilSecret2Tex != null) mat.SetTexture(IdFoilSecret2, YgoFoilFx.FoilSecret2Tex);
+                if (YgoFoilFx.FoilGlintTex != null) mat.SetTexture(IdFoilGlint, YgoFoilFx.FoilGlintTex);
+                if (YgoFoilFx.FoilBurstTex != null) mat.SetTexture(IdFoilBurst, YgoFoilFx.FoilBurstTex);
+                if (YgoFoilFx.FoilSilverMetalTex != null) mat.SetTexture(IdFoilSilverMetal, YgoFoilFx.FoilSilverMetalTex);
+            }
             mat.SetFloat(IdCardAspect, 140f / 202f);
 
             PushTuningUniforms(mat, cardRank);
@@ -864,6 +1039,26 @@ namespace DeepSpaceYGO
             mat.SetFloat(IdTiltSensitivity, t.TiltSensitivity);
             mat.SetFloat(IdCrBorderBoost, t.Rank4CrBorder);
             mat.SetFloat(IdDebugView, t.DebugView);
+
+            if (cardRank >= 3)
+            {
+                var enh = t.EnhanceForRank(cardRank);
+                mat.SetFloat(IdEnhEnabled, t.EnhancementEnabled ? 1f : 0f);
+                mat.SetFloat(IdEnhSparkleStrength, enh.MicroSparkleStrength);
+                mat.SetFloat(IdEnhSparkleDensity, enh.MicroSparkleDensity);
+                mat.SetFloat(IdEnhFleckStrength, enh.MetallicFlecksStrength);
+                mat.SetFloat(IdEnhPearlStrength, enh.PearlescentStrength);
+                mat.SetFloat(IdEnhEdgeStrength, enh.EdgeSpecularStrength);
+            }
+            else
+            {
+                mat.SetFloat(IdEnhEnabled, 0f);
+                mat.SetFloat(IdEnhSparkleStrength, 0f);
+                mat.SetFloat(IdEnhSparkleDensity, 1f);
+                mat.SetFloat(IdEnhFleckStrength, 0f);
+                mat.SetFloat(IdEnhPearlStrength, 0f);
+                mat.SetFloat(IdEnhEdgeStrength, 0f);
+            }
 
             var rt = t.ForRank(cardRank);
             // Ranks below 5 still get sensible defaults so uniforms exist; Rank 4 UTR ignores foil strength.
@@ -918,6 +1113,7 @@ namespace DeepSpaceYGO
         public void Build(int cardRank, float w, float h, bool enableTilt)
         {
             shaderMode = false;
+            tiltOnly = false;
             rank = cardRank;
             width = w;
             height = h;
@@ -1013,25 +1209,54 @@ namespace DeepSpaceYGO
             foreach (var edge in frame) edge.raycastTarget = false;
         }
 
-        void Update()
+        RectTransform TiltRoot()
         {
-            YgoFoilFx.PollFoilTuning();
-            if (rank < 1 || root == null) return;
-            float dt = Time.unscaledDeltaTime;
-            age += dt;
+            // Tilt-only and shader hosts sit on the card rect. CPU foil hosts sit on a child and rotate the card.
+            if (tiltOnly || shaderMode) return root;
+            return root != null ? root.parent as RectTransform : null;
+        }
 
+        void ResetTiltPose()
+        {
+            tiltX = tiltY = hover = 0f;
+            var tiltRoot = TiltRoot();
+            if (tiltRoot != null) tiltRoot.localEulerAngles = Vector3.zero;
+        }
+
+        static Camera TiltCamera(RectTransform tiltRoot)
+        {
+            var canvas = tiltRoot != null ? tiltRoot.GetComponentInParent<Canvas>() : null;
+            if (canvas != null) canvas = canvas.rootCanvas;
+            if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay) return null;
+            return canvas.worldCamera;
+        }
+
+        bool PointerOverCard()
+        {
+            var tiltRoot = TiltRoot();
+            if (tiltRoot == null) return false;
+            var cam = TiltCamera(tiltRoot);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(tiltRoot, Input.mousePosition, cam, out var local))
+                return false;
+            return tiltRoot.rect.Contains(local);
+        }
+
+        bool StepTilt(float dt)
+        {
             bool over = false;
-            // Shader mode hosts on the card graphic itself; CPU mode hosts on DynamicRoot child.
-            var tiltRoot = shaderMode ? root : (root.parent as RectTransform);
+            var tiltRoot = TiltRoot();
+            // Album and zoom sit on the game's camera canvas. A null camera only matches overlay space,
+            // so hover tilt would fire on one corner of the card and miss the rest.
+            var cam = TiltCamera(tiltRoot);
             if (tiltRoot != null &&
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(tiltRoot, Input.mousePosition, null, out var local))
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(tiltRoot, Input.mousePosition, cam, out var local))
             {
                 var rect = tiltRoot.rect;
                 over = rect.Contains(local);
                 if (over)
                 {
-                    float nx = Mathf.Clamp(local.x / Mathf.Max(1f, rect.width), -0.5f, 0.5f);
-                    float ny = Mathf.Clamp(local.y / Mathf.Max(1f, rect.height), -0.5f, 0.5f);
+                    float nx = Mathf.Clamp((local.x - rect.center.x) / Mathf.Max(1f, rect.width), -0.5f, 0.5f);
+                    float ny = Mathf.Clamp((local.y - rect.center.y) / Mathf.Max(1f, rect.height), -0.5f, 0.5f);
                     tiltX = Mathf.Lerp(tiltX, nx * 2f, 1f - Mathf.Exp(-10f * dt));
                     tiltY = Mathf.Lerp(tiltY, ny * 2f, 1f - Mathf.Exp(-10f * dt));
                 }
@@ -1049,7 +1274,36 @@ namespace DeepSpaceYGO
             {
                 float tip = 7f * hover;
                 tiltRoot.localEulerAngles = new Vector3(-tiltY * tip, tiltX * tip, -tiltX * tip * 0.35f);
+                var pose = tiltRoot.localPosition;
+                if (pose.z != 0f) tiltRoot.localPosition = new Vector3(pose.x, pose.y, 0f);
             }
+            return over;
+        }
+
+        void Update()
+        {
+            if (tiltOnly)
+            {
+                if (root == null) return;
+                if (!tiltEnabled) return;
+                bool settled = hover <= 0.001f && Mathf.Abs(tiltX) < 0.001f && Mathf.Abs(tiltY) < 0.001f;
+                // Resting plain and silver cards do not keep writing pose. A cheap hit test wakes the shared tilt.
+                if (settled && !PointerOverCard())
+                {
+                    if (root.localEulerAngles != Vector3.zero) ResetTiltPose();
+                    return;
+                }
+                bool over = StepTilt(Time.unscaledDeltaTime);
+                if (!over && settled && hover <= 0.001f && Mathf.Abs(tiltX) < 0.001f && Mathf.Abs(tiltY) < 0.001f)
+                    ResetTiltPose();
+                return;
+            }
+
+            YgoFoilFx.PollFoilTuning();
+            if (rank < 1 || root == null) return;
+            float dt = Time.unscaledDeltaTime;
+            age += dt;
+            StepTilt(dt);
 
             if (shaderMode)
             {
@@ -1164,8 +1418,50 @@ namespace DeepSpaceYGO
             foreach (var edge in frame) edge.color = hi;
         }
 
+        RawImage EnsureUpstreamFace()
+        {
+            var face = targetGraphic as RawImage;
+            if (face != null && face.texture != null) return face;
+            var img = targetGraphic as Image;
+            if (img == null || img.sprite == null || img.sprite.texture == null) return null;
+            var go = img.gameObject;
+            var tex = img.sprite.texture;
+            var color = img.color;
+            bool raycast = img.raycastTarget;
+            UnityEngine.Object.DestroyImmediate(img);
+            face = go.AddComponent<RawImage>();
+            face.texture = tex;
+            face.color = color;
+            face.raycastTarget = raycast;
+            targetGraphic = face;
+            return face;
+        }
+
+        bool TryBuildUpstream()
+        {
+            var face = EnsureUpstreamFace();
+            if (face == null || face.texture == null || YgoFoilFx.upstreamShader == null) return false;
+            if (!UpstreamSerFx.TryCreate(YgoFoilFx.upstreamShader, face.texture, YgoFoilFx.UpstreamStampTex, rank, finishType, out upstream)) return false;
+            upstreamFace = face;
+            upstreamSource = face.texture;
+            UpstreamSerFx.Draw(upstream, 0f, 0f, 0f);
+            face.texture = upstream.Rt;
+            face.material = null;
+            face.SetMaterialDirty();
+            shaderMode = true;
+            YgoFoilFx.RegisterHost(this);
+            Debug.Log("[DeepSpaceYGO] Rank " + rank + " upstream foil candidate on " + upstreamSource.name);
+            return true;
+        }
+
         void UpdateShaderUniforms()
         {
+            if (upstream != null && upstreamFace != null)
+            {
+                UpstreamSerFx.Draw(upstream, tiltX, tiltY, Time.unscaledTime);
+                if (upstreamFace.texture != upstream.Rt) upstreamFace.texture = upstream.Rt;
+                return;
+            }
             if (foilMat == null || targetGraphic == null) return;
 
             // Re-bind if UI stripped our custom material back to UI/Default.
@@ -1177,19 +1473,29 @@ namespace DeepSpaceYGO
                 targetGraphic.SetMaterialDirty();
             }
 
-            // time=0: shader foil is tilt-driven only (no auto L→R sweep).
-            PushFoilProps(foilMat, rank, finishType, 0f, tiltX, tiltY);
+            float foilTime = rank >= 3 ? Time.unscaledTime : 0f;
+            PushFoilProps(foilMat, rank, finishType, foilTime, tiltX, tiltY);
             var draw = targetGraphic.materialForRendering;
             if (draw != null && draw != foilMat)
-                PushFoilProps(draw, rank, finishType, 0f, tiltX, tiltY);
+                PushFoilProps(draw, rank, finishType, foilTime, tiltX, tiltY);
             PushToCanvasRendererCopies();
         }
 
         void RestoreGraphicMaterial()
         {
             YgoFoilFx.UnregisterHost(this);
-            if (targetGraphic != null)
-                targetGraphic.material = null; // restore default UI material
+            // A rebound sleeve may already show the next card. Only put the old source back
+            // while this session still owns the graphic.
+            bool ownsFace = upstreamFace != null && upstream != null && upstream.Rt != null &&
+                            upstreamFace.texture == upstream.Rt;
+            if (ownsFace && upstreamSource != null)
+                upstreamFace.texture = upstreamSource;
+            UpstreamSerFx.Release(upstream);
+            upstream = null;
+            upstreamFace = null;
+            upstreamSource = null;
+            if (targetGraphic != null && foilMat != null && targetGraphic.material == foilMat)
+                targetGraphic.material = null;
             if (foilMat != null)
             {
                 Destroy(foilMat);
@@ -1201,10 +1507,7 @@ namespace DeepSpaceYGO
         void OnDisable()
         {
             if (tiltEnabled && root != null)
-            {
-                var tiltRoot = shaderMode ? root : (root.parent as RectTransform);
-                if (tiltRoot != null) tiltRoot.localEulerAngles = Vector3.zero;
-            }
+                ResetTiltPose();
         }
 
         void OnDestroy()

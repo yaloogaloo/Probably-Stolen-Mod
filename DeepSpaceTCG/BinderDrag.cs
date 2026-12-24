@@ -64,10 +64,15 @@ namespace DeepSpaceTCG
         int lastFrame=-1;
         BinderMove pressed;
         bool cancelled;
+        Album pressedAlbum;
+        Card pressedCard;
+        bool SameSource => pressedAlbum == SourceAlbum && pressedCard == Card;
 
         public void OnPointerDown(PointerEventData e)
         {
             if(e.button!=PointerEventData.InputButton.Left) return;
+            pressedAlbum=SourceAlbum;
+            pressedCard=Card;
             cancelled=false;
             pressed=BinderTransfer.ReadKeys(KeyBindHelper.GetKey);
         }
@@ -81,7 +86,7 @@ namespace DeepSpaceTCG
 
         public void OnBeginDrag(PointerEventData e)
         {
-            if(Card==null || Count<=0 || e.button!=PointerEventData.InputButton.Left || cancelled) return;
+            if(!SameSource || Card==null || Count<=0 || e.button!=PointerEventData.InputButton.Left || cancelled) return;
             e.eligibleForClick=false;
             if(pressed!=BinderMove.None || staged!=null) return;
             staged=Spawn();
@@ -135,9 +140,6 @@ namespace DeepSpaceTCG
             var inv=RenderHandler.RaycastFindParentElement<GameInventory>(point,null) as GameGridInventory;
             if(inv==null) return null;
             if(inv.handler==null || inv.inventoryShape==null) return null;
-            if(inv!=store.stashHolderElement && inv!=store.invElement && inv!=store.frontInvinvElement &&
-               inv!=store.backInvinvElement && inv!=store.backInvinvElementCounter &&
-               inv!=store.showcaseElement && inv.GetParentItem()==null) return null;
             var rt=inv.rectTransform;
             var canvas=rt.GetComponentInParent<Canvas>().rootCanvas;
             var cam=canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:canvas.worldCamera;
@@ -165,7 +167,7 @@ namespace DeepSpaceTCG
                 if(Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButton(1)) return;
                 var slot=Refresh(e.position);
                 highlights.Clear();
-                if(slot!=null) OnExtractOne?.Invoke(Card,slot);
+                if(SameSource && slot!=null) OnExtractOne?.Invoke(Card,slot);
             }
             finally { Cancel(); }
         }
@@ -188,7 +190,7 @@ namespace DeepSpaceTCG
         void OnApplicationFocus(bool focus){if(!focus) Cancel();}
         public void OnPointerClick(PointerEventData e)
         {
-            if(cancelled || staged!=null || e.button!=PointerEventData.InputButton.Left || Card==null) return;
+            if(!SameSource || cancelled || staged!=null || e.button!=PointerEventData.InputButton.Left || Card==null) return;
             var move=pressed;
             pressed=BinderMove.None;
             if(move==BinderMove.None) { OnClickZoom?.Invoke(Card); return; }
@@ -203,7 +205,7 @@ namespace DeepSpaceTCG
             try
             {
                 var slot=BinderTransfer.QuickSlot(target,item);
-                if(slot!=null) OnExtractOne?.Invoke(Card,slot);
+                if(SameSource && slot!=null) OnExtractOne?.Invoke(Card,slot);
             }
             finally { if(item.parentInventory==null) item.Destroy(); }
         }

@@ -1,5 +1,5 @@
 {
-  "dailyChance": 0.2,
+  "dailyChance": 0.75,
   "minDays": 3,
   "maxDays": 3,
   "commissions": [

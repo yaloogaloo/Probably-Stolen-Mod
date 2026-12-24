@@ -14,10 +14,16 @@
     <Compile Include="../CardImages.cs" />
     <Compile Include="../Acceptance.cs" />
     <Compile Include="../Album.cs" />
+    <Compile Include="../AlbumDisplay.cs" />
+    <Compile Include="../Archetypes.cs" />
     <Compile Include="../Economy.cs" />
     <Compile Include="../League.cs" />
+    <Compile Include="../OcgBan.cs" />
+    <Compile Include="../KaibaOrder.cs" />
     <Compile Include="../BattleSimulator.cs" />
     <Compile Include="../Market.cs" />
+    <Compile Include="../PrintIssue.cs" />
+    <Compile Include="../LuckyMilestone.cs" />
     <Compile Include="../Delivery.cs" />
   </ItemGroup>
 </Project>

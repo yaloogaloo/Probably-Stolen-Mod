@@ -9,7 +9,22 @@ namespace DeepSpaceYGO
     {
         private readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string,Sprite> faces=new Dictionary<string,Sprite>();
-        public bool HasFace(Card card) => faces.ContainsKey(card.Id) || pictures.ContainsKey(card.Id);
+        public bool HasFace(Card card) => card != null && (faces.ContainsKey(card.Id) || pictures.ContainsKey(card.Id));
+        public bool FaceLoaded(Card card) =>
+            card != null && pictures.TryGetValue(card.Id, out var tex) && tex != null;
+        public bool FaceFailed(Card card) =>
+            card != null && pictures.ContainsKey(card.Id) && pictures[card.Id] == null;
+        public void RetryFace(Card card)
+        {
+            if (card == null || string.IsNullOrEmpty(card.Id)) return;
+            if (faces.TryGetValue(card.Id, out var sprite))
+            {
+                if (sprite != null) UnityEngine.Object.Destroy(sprite);
+                faces.Remove(card.Id);
+            }
+            if (pictures.TryGetValue(card.Id, out var tex) && tex == null)
+                pictures.Remove(card.Id);
+        }
         public Sprite FaceSprite(Card card)
         {
             if(card==null) return null;
@@ -67,6 +82,16 @@ namespace DeepSpaceYGO
         }
         public Texture2D Spread()=>Load("@spread",new[]{"Textures/binder_spread.png"});
         public Texture2D AlbumCover() => Load("@album",new[]{"Textures/album_cover.png"},true);
+        public Sprite BookmarkSprite(string archetypeId, bool color)
+        {
+            if (string.IsNullOrEmpty(archetypeId) || modId == null) return null;
+            string key = "@bm_" + archetypeId + (color ? "_c" : "_g");
+            if (faces.TryGetValue(key, out var sprite)) return sprite;
+            string path = "Textures/bookmarks/" + archetypeId + (color ? "_color.png" : "_gray.png");
+            var tex = Load(key, new[] { path });
+            return faces[key] = tex == null ? null : Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height),
+                new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect);
+        }
         public Texture2D PackSkin(string skin)
         {
             if (string.IsNullOrEmpty(skin)) return Wrapper();

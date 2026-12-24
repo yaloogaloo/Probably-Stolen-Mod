@@ -13,6 +13,7 @@ namespace DeepSpaceYGO.UnityFoilBuilder
         const string RealYgoDir = "Assets/Textures/Foil/real_ygo";
         const string FoilV2Dir = "Assets/Textures/Foil/foil_v2";
         const string FoilV3Dir = "Assets/Textures/Foil/foil_v3";
+        const string SilverAssetDir = "Assets/Textures/Foil/silver_asset";
 
         // Legacy Rank0-4 assets kept. V4 reuses the packed V3 facet textures.
         static readonly string[] FoilTextures =
@@ -32,6 +33,12 @@ namespace DeepSpaceYGO.UnityFoilBuilder
             FoilV2Dir + "/foil_v2_ortho_pack.png",
             FoilV3Dir + "/foil_v3_diag_light.png",
             FoilV3Dir + "/foil_v3_ortho_light.png",
+            SilverAssetDir + "/mosaicfoil.png",
+            SilverAssetDir + "/secretfoil2.png",
+            SilverAssetDir + "/star_glint.png",
+            SilverAssetDir + "/star_burst.png",
+            SilverAssetDir + "/silver_leaf.png",
+            FoilDir + "/upstream_stamp.png",
         };
 
         [MenuItem("Tools/DeepSpaceYGO/Build Foil AssetBundle")]
@@ -79,7 +86,7 @@ namespace DeepSpaceYGO.UnityFoilBuilder
             string staging = Path.Combine(projectRoot, "AssetBundles", "StandaloneWindows64");
             Directory.CreateDirectory(staging);
 
-            var names = new System.Collections.Generic.List<string> { MatPath, ShaderPath };
+            var names = new System.Collections.Generic.List<string> { MatPath, ShaderPath, "Assets/Shaders/UpstreamSer.shader" };
             foreach (var p in FoilTextures)
             {
                 if (File.Exists(Path.Combine(Application.dataPath, "..", p)))
@@ -154,14 +161,18 @@ namespace DeepSpaceYGO.UnityFoilBuilder
                 if (importer == null) continue;
 
                 bool lut = path.IndexOf("rainbow_lut", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool glint = path.IndexOf("star_glint", System.StringComparison.OrdinalIgnoreCase) >= 0
+                           || path.IndexOf("star_burst", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 bool foilData = path.IndexOf("foil_v2_", System.StringComparison.OrdinalIgnoreCase) >= 0
                               || path.IndexOf("/foil_v2/", System.StringComparison.OrdinalIgnoreCase) >= 0
                               || path.IndexOf("foil_v3_", System.StringComparison.OrdinalIgnoreCase) >= 0
                               || path.IndexOf("/foil_v3/", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 importer.textureType = TextureImporterType.Default;
-                importer.mipmapEnabled = !lut;
-                importer.wrapMode = TextureWrapMode.Repeat;
-                importer.filterMode = FilterMode.Bilinear;
+                importer.mipmapEnabled = !lut && !glint;
+                bool stamp = path.IndexOf("upstream_stamp", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                importer.wrapMode = (glint || stamp) ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+                importer.filterMode = stamp ? FilterMode.Trilinear : FilterMode.Bilinear;
+                if (stamp) importer.mipmapEnabled = true;
                 // foil_v2/v3 packs are linear data — never sRGB.
                 importer.sRGBTexture = !foilData;
                 importer.alphaIsTransparency = !lut && !foilData;
@@ -235,6 +246,11 @@ namespace DeepSpaceYGO.UnityFoilBuilder
             var v2ortho = LoadTex(FoilV2Dir + "/foil_v2_ortho_pack.png");
             var v3diag = LoadTex(FoilV3Dir + "/foil_v3_diag_light.png");
             var v3ortho = LoadTex(FoilV3Dir + "/foil_v3_ortho_light.png");
+            var mosaic = LoadTex(SilverAssetDir + "/mosaicfoil.png") ?? throw new FileNotFoundException("mosaicfoil.png");
+            var secret2 = LoadTex(SilverAssetDir + "/secretfoil2.png") ?? throw new FileNotFoundException("secretfoil2.png");
+            var glintTex = LoadTex(SilverAssetDir + "/star_glint.png") ?? throw new FileNotFoundException("star_glint.png");
+            var burstTex = LoadTex(SilverAssetDir + "/star_burst.png") ?? throw new FileNotFoundException("star_burst.png");
+            var silverMetal = LoadTex(SilverAssetDir + "/silver_leaf.png") ?? throw new FileNotFoundException("silver_leaf.png");
 
             if (secret != null) mat.SetTexture("_FoilCross", secret);
             if (ser20 != null) mat.SetTexture("_FoilDiag", ser20);
@@ -247,6 +263,13 @@ namespace DeepSpaceYGO.UnityFoilBuilder
             if (v2ortho != null) mat.SetTexture("_FoilV2Ortho", v2ortho);
             if (v3diag != null) mat.SetTexture("_FoilV3Diag", v3diag);
             if (v3ortho != null) mat.SetTexture("_FoilV3Ortho", v3ortho);
+            mat.SetTexture("_FoilMosaic", mosaic);
+            mat.SetTexture("_FoilSecret2", secret2);
+            mat.SetTexture("_FoilGlint", glintTex);
+            mat.SetTexture("_FoilBurst", burstTex);
+            mat.SetTexture("_FoilSilverMetal", silverMetal);
+            mat.SetFloat("_SilverTarget", 0f);
+            mat.SetFloat("_CrystalMode", 0f);
             mat.SetTexture("_StampTex", null);
             mat.SetFloat("_StampEnabled", 0f);
 

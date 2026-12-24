@@ -2,6 +2,11 @@ using DeepSpaceTCG;
 using System.Xml.Linq;
 
 var package = Path.Combine("package", "deep_space_tcg");
+if(args.Contains("--album-render"))
+{
+    RunAlbumRenderTests(package);
+    return;
+}
 if(args.Contains("--dlc"))
 {
     string dlcCards=Read("cards"), dlcSlots=Read("slots");
@@ -81,6 +86,8 @@ Check(Visit.Title(Role.Merchant)=="卡牌商人" && L.News("ban.title")=="禁卡
 Console.WriteLine("PASS: locale switch, fallback, legacy names, image paths, indexed templates");
 string cards = Read("cards"), slots = Read("slots");
 var pool = new CardPool(cards, slots);
+BattleCatalog.Load(File.ReadAllText(Path.Combine(package, "Data", "battle_cards.csv")));
+EffectCatalog.LoadBase(File.ReadAllText(Path.Combine(package, "Data", "battle_effects.json")));
 var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
 var presets=DeckList.Parse(File.ReadAllText(Path.Combine(package,"Data/decks.json")));
 pool.SetDecks(presets);
@@ -107,6 +114,25 @@ for (int roll = 0; roll < scale; roll++)
     for (int s = 0; s < 5; s++) actual[s][Array.IndexOf(grades, pack[s].Rarity)]++;
 }
 for (int s = 0; s < 5; s++) Check(actual[s].SequenceEqual(expected[s]), $"slot {s+1}");
+{
+    var srRng = new Random(20261224);
+    var slotHits = new[] { new int[8], new int[8], new int[8], new int[8] };
+    int srFifth = 0;
+    for (int i = 0; i < 100; i++)
+    {
+        var pack = pool.DrawSrPack(srRng);
+        Check(pack.Length == 5, "sr pack size");
+        if (pack[4].Rarity == "SR") srFifth++;
+        for (int s = 0; s < 4; s++) slotHits[s][Array.IndexOf(grades, pack[s].Rarity)]++;
+        Check(pack.Take(3).All(c => c.Rarity is "C" or "U"), "sr early slots");
+    }
+    Check(srFifth == 100, "sr fifth slot");
+    Check(slotHits[0][0] + slotHits[0][1] == 100 && slotHits[1][0] + slotHits[1][1] == 100 &&
+          slotHits[2][0] + slotHits[2][1] == 100, "sr slots 1-3 only C/U");
+    Check(slotHits[3][5] + slotHits[3][6] + slotHits[3][7] <= 5, "sr slot 4 stays rare");
+    Check(Market.SrPack == "deep_space_tcg.sr_booster" && Market.SrPackPrice == 3000, "sr pack price");
+    Console.WriteLine($"PASS: 100 SR packs, fifth SR {srFifth}/100, slots 1-4 C/U/R mix {slotHits[3][0]}/{slotHits[3][1]}/{slotHits[3][2]}");
+}
 var rng = new Random(20261217);
 int white = 0;
 long sum=0,whiteValue=0;
@@ -653,6 +679,162 @@ var wide=CardImages.Fit(200,100,120,160);
 Check(Math.Abs(portrait.width-80)<.001 && Math.Abs(portrait.height-160)<.001 &&
     Math.Abs(wide.width-120)<.001 && Math.Abs(wide.height-60)<.001,"fit");
 Console.WriteLine("PASS: mentor gift > merchant > 100 Credit pack > album, gift retry/replay, test/release odds, 531 image paths, overrides and fallback");
+static void RunAlbumRenderTests(string package)
+{
+    string Read(string name) => File.ReadAllText(Path.Combine(package, "Data", name + ".csv"));
+    var pool = new CardPool(Read("cards"), Read("slots"));
+    var market = new Market(Read("market"));
+    var league = new League();
+    var filter = new Album.Filter();
+    var faces = new Dictionary<string, AlbumFaceState>(StringComparer.Ordinal);
+    AlbumFaceState FaceOf(Album.Row row)
+    {
+        if (row == null || row.Unresolved) return AlbumFaceState.Failed;
+        return faces.TryGetValue(row.Card.Id, out var state) ? state : AlbumFaceState.Missing;
+    }
+    AlbumDisplayStats Snap(string name, Album album, Album.Filter f, int page = 0)
+    {
+        var view = album.View(pool, market, league, f);
+        var stats = AlbumDisplay.Measure(album, view, page, FaceOf);
+        Console.WriteLine($"{name} {stats}");
+        return stats;
+    }
+    void Expect(AlbumDisplayStats stats, int stored, int view, int slot, int pending, int loaded, int failed, string name)
+    {
+        Check(stats.Stored==stored && stats.View==view && stats.Slot==slot &&
+              stats.Pending==pending && stats.Loaded==loaded && stats.Failed==failed, name+" "+stats);
+    }
+
+    // 1. Cold cache first open: slots exist before any face is loaded.
+    var cold = new Album();
+    cold.AddStored("dstcg_001", 2);
+    cold.AddStored("dstcg_002", 1);
+    var coldStats = Snap("1-cold-open", cold, filter);
+    Expect(coldStats, 2, 2, 2, 2, 0, 0, "cold cache still creates slots");
+    Check(AlbumDisplay.ShouldCreateSlot(cold.View(pool, market, league, filter)[0]), "cold slot created");
+    Check(cold.View(pool, market, league, filter).Length==cold.Stored.Count, "footer kinds match unfiltered view");
+
+    // 2. Hot cache open / close / reopen keeps loaded faces and slot counts.
+    faces["dstcg_001"] = AlbumFaceState.Loaded;
+    faces["dstcg_002"] = AlbumFaceState.Loaded;
+    var hotOpen = Snap("2-hot-open", cold, filter);
+    Expect(hotOpen, 2, 2, 2, 0, 2, 0, "hot cache loaded");
+    var pump = new AlbumFacePump();
+    pump.BeginPage(1, Array.Empty<(int,string,AlbumFaceState,bool)>());
+    pump.Close();
+    var hotReopen = Snap("2-hot-reopen", cold, filter);
+    Expect(hotReopen, 2, 2, 2, 0, 2, 0, "hot reopen");
+
+    // 3-5. Opening a pack, lucky single, lucky batch must not block face loads.
+    faces.Clear();
+    foreach (var opening in new[] { "3-pack", "4-lucky-single", "5-lucky-batch" })
+    {
+        pump = new AlbumFacePump { OpeningActive = true };
+        pump.BeginPage(3, new[] {
+            (0, "dstcg_001", AlbumFaceState.Missing, false),
+            (1, "dstcg_002", AlbumFaceState.Missing, false)
+        });
+        Check(!AlbumDisplay.FaceLoadBlockedByOpening(true), opening+" gate");
+        int loadedNow = 0;
+        while (pump.Tick(key => { faces[key] = AlbumFaceState.Loaded; loadedNow++; return AlbumFaceState.Loaded; }, out _, out _)) {}
+        Check(loadedNow==2 && pump.PendingCount==0, opening+" pumped during opening");
+        var openingStats = Snap(opening, cold, filter);
+        Expect(openingStats, 2, 2, 2, 0, 2, 0, opening+" album faces");
+        faces.Clear();
+    }
+
+    // 6. Switching A/B during opening drops stale face jobs.
+    var bookA = new Album(); bookA.AddStored("dstcg_001", 1);
+    var bookB = new Album(); bookB.AddStored("dstcg_003", 4);
+    pump = new AlbumFacePump { OpeningActive = true };
+    pump.BeginPage(10, new[] { (0, "dstcg_001", AlbumFaceState.Missing, false) });
+    pump.BeginPage(11, new[] { (0, "dstcg_003", AlbumFaceState.Missing, false) });
+    Check(pump.Tick(key => { faces[key] = AlbumFaceState.Loaded; return AlbumFaceState.Loaded; }, out _, out string loadedKey) &&
+          loadedKey=="dstcg_003", "switch B drops A job");
+    var statsA = Snap("6-book-A", bookA, filter);
+    var statsB = Snap("6-book-B", bookB, filter);
+    Expect(statsA, 1, 1, 1, 1, 0, 0, "book A still pending");
+    Expect(statsB, 1, 1, 1, 0, 1, 0, "book B loaded");
+
+    // 7. Unknown Card ID stays in storage and appears as a diagnostic placeholder.
+    var unknown = new Album();
+    unknown.AddStored("dstcg_001", 1);
+    unknown.AddStored("missing_dlc.sv7_123", 9);
+    string savedUnknown = unknown.SaveStored();
+    var unknownRows = unknown.View(pool, market, league, filter);
+    Check(unknown.StoredCount("missing_dlc.sv7_123")==9 && unknown.SaveStored()==savedUnknown, "unknown record unchanged");
+    var placeholder = unknownRows.Single(r => r.StorageKey=="missing_dlc.sv7_123");
+    Check(placeholder.Unresolved && placeholder.Count==9 && placeholder.Card.Id=="missing_dlc.sv7_123" &&
+          placeholder.FailureReason.Contains("missing_dlc.sv7_123") && placeholder.Price==0, "unknown placeholder");
+    Check(unknownRows.Length==unknown.Stored.Count, "unknown counted in collected kinds");
+    faces["dstcg_001"] = AlbumFaceState.Loaded;
+    var unknownStats = Snap("7-unknown", unknown, filter);
+    Expect(unknownStats, 2, 2, 2, 0, 1, 1, "unknown occupies a slot");
+    Check(pool.Find("dstcg_001") != null && unknown.StoredCount("dstcg_001")==1, "known key still resolves");
+    Check(pool.Find("missing_dlc.sv7_123")==null, "unknown stays outside catalog");
+
+    var recover = new Album();
+    recover.AddStored("dstcg_002", 3);
+    var missingPoolRows = recover.View(null, market, league, filter);
+    Check(missingPoolRows.Length==1 && missingPoolRows[0].Unresolved && recover.StoredCount("dstcg_002")==3, "null pool keeps record");
+    var restoredRows = recover.View(pool, market, league, filter);
+    Check(restoredRows.Length==1 && !restoredRows[0].Unresolved && restoredRows[0].Card.Id=="dstcg_002", "pool recovery reparses");
+
+    // 8. Search miss then clear restores the list.
+    var search = new Album.Filter { Search = "___no_such_card___" };
+    var missStats = Snap("8-search-miss", cold, search);
+    Expect(missStats, 2, 0, 0, 0, 0, 0, "search miss empty view");
+    search.Search = "";
+    faces["dstcg_001"] = AlbumFaceState.Loaded;
+    faces["dstcg_002"] = AlbumFaceState.Loaded;
+    var restoreStats = Snap("8-search-clear", cold, search);
+    Expect(restoreStats, 2, 2, 2, 0, 2, 0, "search clear restores");
+    search.Search = "missing_dlc";
+    var unknownSearch = unknown.View(pool, market, league, search);
+    Check(unknownSearch.Length==1 && unknownSearch[0].StorageKey=="missing_dlc.sv7_123", "search finds unknown id");
+
+    // 9. Save / restore / reopen keeps counts and unknown identity.
+    var persist = new Album();
+    persist.AddStored("dstcg_001", 2);
+    persist.AddStored("missing_dlc.sv7_123", 9);
+    string blob = persist.SaveStored();
+    var reloaded = new Album();
+    reloaded.RestoreStored(blob);
+    Check(reloaded.SaveStored()==blob && reloaded.StoredCount("missing_dlc.sv7_123")==9, "reload storage");
+    faces["dstcg_001"] = AlbumFaceState.Loaded;
+    var reloadStats = Snap("9-reload", reloaded, filter);
+    Expect(reloadStats, 2, 2, 2, 0, 1, 1, "reload view");
+
+    // 10. Failed face stays slotted, then retry can load.
+    faces["dstcg_001"] = AlbumFaceState.Failed;
+    faces["dstcg_002"] = AlbumFaceState.Loaded;
+    var failStats = Snap("10-face-fail", cold, filter);
+    Expect(failStats, 2, 2, 2, 0, 1, 1, "failed face still slotted");
+    faces["dstcg_001"] = AlbumFaceState.Missing;
+    var retryPending = Snap("10-retry-pending", cold, filter);
+    Expect(retryPending, 2, 2, 2, 1, 1, 0, "retry returns to pending");
+    faces["dstcg_001"] = AlbumFaceState.Loaded;
+    var retryLoaded = Snap("10-retry-loaded", cold, filter);
+    Expect(retryLoaded, 2, 2, 2, 0, 2, 0, "retry loaded");
+
+    // 11. Fast page, sort and book switches keep stored independent of faces.
+    var many = new Album();
+    for (int i = 1; i <= 20; i++) many.AddStored($"dstcg_{i:000}", 1);
+    faces.Clear();
+    var page0 = Snap("11-page0", many, filter, 0);
+    Expect(page0, 20, 20, 18, 18, 0, 0, "page 0 slots");
+    var page1 = Snap("11-page1", many, filter, 1);
+    Expect(page1, 20, 20, 2, 2, 0, 0, "page 1 slots");
+    var sorted = new Album.Filter { Sort = 1, Descending = true };
+    var sortStats = Snap("11-sort", many, sorted, 0);
+    Expect(sortStats, 20, 20, 18, 18, 0, 0, "sort keeps slots");
+    var switchA = Snap("11-switch-A", bookA, filter);
+    var switchB = Snap("11-switch-B", bookB, filter);
+    Check(switchA.Stored==1 && switchB.Stored==1 && many.Stored.Count==20, "switch books stored independent");
+
+    Console.WriteLine("PASS: album render reliability 11 scenarios");
+}
+
 static void Check(bool ok, string message)
 {
     if (!ok) throw new Exception(message);

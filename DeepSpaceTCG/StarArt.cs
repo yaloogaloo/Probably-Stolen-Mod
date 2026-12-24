@@ -9,13 +9,36 @@ namespace DeepSpaceTCG
     {
         private readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string,Sprite> faces=new Dictionary<string,Sprite>();
-        public bool HasFace(Card card) => faces.ContainsKey(card.Id) || pictures.ContainsKey(card.Id);
+        public bool HasFace(Card card) => card != null && (faces.ContainsKey(card.Id) || pictures.ContainsKey(card.Id));
+        public bool FaceLoaded(Card card) =>
+            card != null && pictures.TryGetValue(card.Id, out var tex) && tex != null;
+        public bool FaceFailed(Card card) =>
+            card != null && pictures.ContainsKey(card.Id) && pictures[card.Id] == null;
+        public void RetryFace(Card card)
+        {
+            if (card == null || string.IsNullOrEmpty(card.Id)) return;
+            if (faces.TryGetValue(card.Id, out var sprite))
+            {
+                if (sprite != null) UnityEngine.Object.Destroy(sprite);
+                faces.Remove(card.Id);
+            }
+            if (pictures.TryGetValue(card.Id, out var tex) && tex == null)
+                pictures.Remove(card.Id);
+        }
         public Sprite FaceSprite(Card card)
         {
             if(card==null) return null;
             if(faces.TryGetValue(card.Id,out var sprite)) return sprite;
             var tex=Picture(card);
             return faces[card.Id]=tex==null ? null : Sprite.Create(tex,new Rect(0,0,tex.width,tex.height),
+                new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect);
+        }
+        Sprite backSprite;
+        public Sprite BackSprite()
+        {
+            if(backSprite!=null) return backSprite;
+            var tex=CardBack();
+            return tex==null ? null : backSprite=Sprite.Create(tex,new Rect(0,0,tex.width,tex.height),
                 new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect);
         }
 
@@ -130,9 +153,11 @@ namespace DeepSpaceTCG
         {
             foreach(var face in faces.Values) if(face!=null) UnityEngine.Object.Destroy(face);
             faces.Clear();
+            if(backSprite!=null) UnityEngine.Object.Destroy(backSprite);
+            backSprite=null;
             foreach(var key in new List<string>(pictures.Keys))
             {
-                if(keepPacks && (key.StartsWith("@pack",StringComparison.Ordinal) || key=="@premium_pack" || key=="@foil_token" || key=="@arena")) continue;
+                if(keepPacks && (key.StartsWith("@pack",StringComparison.Ordinal) || key=="@premium_pack" || key=="@sr_pack" || key=="@foil_token" || key=="@arena")) continue;
                 if(pictures[key]!=null) UnityEngine.Object.Destroy(pictures[key]);
                 pictures.Remove(key);
             }

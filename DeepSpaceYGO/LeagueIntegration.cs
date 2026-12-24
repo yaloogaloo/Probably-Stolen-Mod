@@ -17,13 +17,16 @@ namespace DeepSpaceYGO
             pendingBinder=false;
             ClearPresentation(settle:false); // Never carry a reveal into another save.
             art.Clear(keepPacks:true);
-            album.Restore("");
-            album.RestoreStored("");
+            opened=null;
+            awaitingBook=false;
+            nextBookCheck=0;
+            discovery.Restore("");
             filter=new Album.Filter();
             profiles.Clear();
             ResetTournamentUI();
             tournamentDeck.Clear();
             league = new League();
+            league.BindBans(bans);
         }
 
         private void StartMarket()
@@ -34,7 +37,11 @@ namespace DeepSpaceYGO
             if (league.result?.number == 0) league.result = null;
             if (league.current?.number == 0) league.current = null;
             if (league.agenda?.day != Today) profiles.Clear();
-            league.Sync(Today, false, pool);
+            league.BindBans(bans);
+            league.Sync(Today, false, pool, archetypes);
+            BindKaibaSprite();
+            BindYumaSprite();
+            BindYugiSprite();
             PayAndSave();
             RegisterWildeFavor();
             LoadAlbum();
@@ -50,6 +57,7 @@ namespace DeepSpaceYGO
                 ArrangeIntro(manager);
             }
             else ResumeBinder();
+            if (queue != null) RestoreProfiles(queue);
         }
 
         private void FinishDay()
@@ -57,7 +65,7 @@ namespace DeepSpaceYGO
             if (league.current == null) StartMarket();
             Remember(Holdings());
             ClearPresentation();
-            league.Sync(Today, true, pool);
+            league.Sync(Today, true, pool, archetypes);
             PayAndSave();
             profiles.Clear();
             ResetTournamentUI();
@@ -83,7 +91,7 @@ namespace DeepSpaceYGO
             PayAndSave();
             RefreshMarket();
             Schedule(PlayerStore.Instance.storeClientManager);
-            if(activeAlbumUI?.Body!=null) ShowAlbum();
+            RefreshOpenAlbum();
             ShowLeague();
         }
 
@@ -138,7 +146,7 @@ namespace DeepSpaceYGO
                 if (result.stake > 0) window.AddLabel($"上期下注 {result.stake}   奖金 {result.paid}");
             }
             window.AddHeader("02   本周赛制");
-            window.AddLabel("周刊展示为按周数种子刷新的假数据：每周从当前游戏王卡池随机抽取冠军热门卡、垫底冷门卡与禁卡（不读取真实登记卡组）。");
+            window.AddLabel("本周行情按系列结算：热门系列 145%，冷门系列 50%。禁卡仍按原规则单独处理。");
             void Listing(Status status, string label)
             {
                 var names = pool.Cards.Where(c => league.StatusOf(c,pool) == status).Select(c => c.Name).Distinct().ToArray();
@@ -149,8 +157,13 @@ namespace DeepSpaceYGO
             }
             if(result?.banned?.Length>0) Listing(Status.Banned,"上期禁卡");
             window.AddHeader("03   本周行情速览");
-            Listing(Status.Hot, "涨价榜 · 冠军热门");
-            Listing(Status.Cold, "跌价榜 · 垫底冷门");
+            if (result != null)
+            {
+                window.AddLabel("热门系列  ×1.45    " + SeriesLabel(result.hotSeries));
+                window.AddLabel("冷门系列  ×0.50    " + SeriesLabel(result.coldSeries));
+            }
+            Listing(Status.Hot, "涨价榜 · 热门系列");
+            Listing(Status.Cold, "跌价榜 · 冷门系列");
             window.AddHeader("04   下周预告 / 下注");
             window.AddLabel("本周日决出下期榜单。每周一注，周五截止，赔率含本金。");
             bool open = weekday < 5 && week.stake == 0 && !week.Settled;
@@ -172,8 +185,7 @@ namespace DeepSpaceYGO
                 ? dialogues.weekly_merchant_here : dialogues.weekly_merchant_away);
             window.AddLabel(tempTestMode ? $"验收模式 · 商人每包 {MerchantPrice}，提高开包爆率。" :
                 $"未拆封卡包固定市价 {market.PackPrice}，各类买家均收。");
-            window.End().BeginRow().AddButton("打开卡册  Ctrl+B", ShowAlbum)
-                .AddButton("收起周刊", () => CustomUIManager.Instance.CloseWindow(WeeklyId)).End().Show();
+            window.End().BeginRow().AddButton("收起周刊", () => CustomUIManager.Instance.CloseWindow(WeeklyId)).End().Show();
         }
 
         [HarmonyPatch(typeof(EmporiumEntry), "Update")]
@@ -182,6 +194,7 @@ namespace DeepSpaceYGO
             private static void Postfix()
             {
                 if (Active == null || !PlayerStore.HasInstance) return;
+                Active.TickBooks();
                 Active.TickPresentation();
                 Active.UpdateWallSlot();
                 Active.RetryNotice();
@@ -189,7 +202,6 @@ namespace DeepSpaceYGO
                 if (Active.playing!=null || KeyBindHelper.SuppressHotkeys) return;
                 if (!(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) return;
                 if (Input.GetKeyDown(KeyCode.J)) Active.ShowLeague();
-                if (Input.GetKeyDown(KeyCode.B)) Active.ShowAlbum();
             }
         }
     }

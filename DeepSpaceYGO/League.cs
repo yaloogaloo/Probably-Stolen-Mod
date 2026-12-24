@@ -90,8 +90,11 @@ namespace DeepSpaceYGO
             feePaid && !Settled && weekendClosed && deck?.Count==20 &&
             deck.All(id=>pool.Find(id)!=null) && !DuplicateNames(deck,pool);
         public string[] banned;
+        public string banPeriod;
         public string[] hot;
         public string[] cold;
+        public string hotSeries;
+        public string coldSeries;
         public int pick, stake, paid;
         public const int Odds = 4;
         public bool Settled => players != null && players.Length > 0 && order != null && order.Length == players.Length;
@@ -155,8 +158,11 @@ namespace DeepSpaceYGO
                     }).ToArray(),
                     order = Array.Empty<int>(),
                     banned = Array.Empty<string>(),
+                    banPeriod = "",
                     hot = Array.Empty<string>(),
-                    cold = Array.Empty<string>()
+                    cold = Array.Empty<string>(),
+                    hotSeries = "",
+                    coldSeries = ""
                 };
             }
 
@@ -179,12 +185,15 @@ namespace DeepSpaceYGO
                 order = Array.Empty<int>(),
                 wins = Array.Empty<int>(),
                 banned = Array.Empty<string>(),
+                banPeriod = "",
                 hot = Array.Empty<string>(),
-                cold = Array.Empty<string>()
+                cold = Array.Empty<string>(),
+                hotSeries = "",
+                coldSeries = ""
             };
         }
 
-        public void Finish(CardPool pool, Random rng, string[] playerDeck = null, string playerName = "开店的")
+        public void Finish(CardPool pool, Random rng, string[] playerDeck = null, string playerName = "开店的", ArchetypeCatalog catalog = null)
         {
             if (Settled) return;
             if (playerDeck != null && playerDeck.Length == 20 && !playerEntered)
@@ -224,57 +233,78 @@ namespace DeepSpaceYGO
                 .ThenBy(i => tieBreak[i])
                 .ToArray();
 
-            AssignTrends(pool, rng);
+            AssignTrends(pool, rng, catalog ?? ArchetypeCatalog.Empty, null);
         }
 
-        internal const int BannedCount = 100, HotCount = 40, ColdCount = 40;
+        internal const int HotCount = 40, ColdCount = 40;
 
-        // YGO weekly market: ignore real registered decks. Seeded by week number so
-        // the same weekIndex always yields the same champion / cold / banned picks.
-        internal void AssignTrends(CardPool pool, Random rng)
+        internal void AssignBans(OcgBanBook book)
+        {
+            var period = book?.PeriodForWeek(number);
+            banPeriod = period?.Id ?? "";
+            banned = period?.CardIds?.ToArray() ?? Array.Empty<string>();
+        }
+
+        // Hot/cold prices follow two distinct official series. Bans follow the
+        // historical OCG change period for this week number.
+        internal void AssignTrends(CardPool pool, Random rng, ArchetypeCatalog catalog, OcgBanBook book)
         {
             if (!Settled || pool == null || pool.Count == 0) return;
-            var used = new HashSet<string>(StringComparer.Ordinal);
-            string[] Pick(int count)
-            {
-                var list = new List<string>(count);
-                foreach (var c in Shuffle(pool.Cards, rng))
-                {
-                    if (!used.Add(c.Name)) continue;
-                    list.Add(c.Id);
-                    if (list.Count == count) break;
-                }
-                return list.ToArray();
-            }
-            banned = Pick(BannedCount);
-            hot = Pick(HotCount);
-            cold = Pick(ColdCount);
+            AssignBans(book);
+            AssignSeries(catalog, rng);
+            hot = Array.Empty<string>();
+            cold = Array.Empty<string>();
         }
 
-        [NonSerialized] private Dictionary<string, Status> trends;
-        [NonSerialized] private string[] indexedBan, indexedHot, indexedCold;
-        [NonSerialized] private CardPool indexedPool;
+        internal void AssignSeries(ArchetypeCatalog catalog, Random rng)
+        {
+            var ids = Visit.ValidSeries(catalog);
+            if (ids.Length < 2)
+            {
+                hotSeries = ids.Length == 1 ? ids[0] : "";
+                coldSeries = "";
+                return;
+            }
+            int hotIndex = rng.Next(ids.Length);
+            int coldIndex = rng.Next(ids.Length - 1);
+            if (coldIndex >= hotIndex) coldIndex++;
+            hotSeries = ids[hotIndex];
+            coldSeries = ids[coldIndex];
+        }
 
-        public Status Classify(Card card, CardPool pool)
+        internal bool SeriesReady(ArchetypeCatalog catalog) =>
+            catalog != null && catalog.IsOfficial(hotSeries) && catalog.IsOfficial(coldSeries) &&
+            !string.Equals(hotSeries, coldSeries, StringComparison.OrdinalIgnoreCase);
+
+        [NonSerialized] private Dictionary<string, Status> trends;
+        [NonSerialized] private string[] indexedBan;
+        [NonSerialized] private string indexedHotSeries, indexedColdSeries;
+        [NonSerialized] private CardPool indexedPool;
+        [NonSerialized] private ArchetypeCatalog indexedCatalog;
+
+        public Status Classify(Card card, CardPool pool, ArchetypeCatalog catalog = null)
         {
             if (card == null || !Settled) return Status.Normal;
-            if (indexedPool != pool || indexedBan != banned || indexedHot != hot || indexedCold != cold)
+            catalog ??= ArchetypeCatalog.Empty;
+            if (indexedPool != pool || indexedBan != banned || indexedCatalog != catalog ||
+                indexedHotSeries != hotSeries || indexedColdSeries != coldSeries)
             {
                 trends = new Dictionary<string, Status>(StringComparer.Ordinal);
-                void Index(string[] ids, Status status)
-                {
-                    foreach (var id in ids ?? Array.Empty<string>())
-                        if (pool.Find(id) is Card c) trends[c.Name] = status;
-                }
-                Index(cold ?? players?[order[order.Length - 1]]?.deck, Status.Cold);
-                Index(hot ?? players?[order[0]]?.deck, Status.Hot);
-                Index(banned, Status.Banned);
+                foreach (var id in banned ?? Array.Empty<string>())
+                    if (pool.Find(id) is Card bannedCard) trends[bannedCard.Name] = Status.Banned;
                 indexedBan = banned;
-                indexedHot = hot;
-                indexedCold = cold;
+                indexedHotSeries = hotSeries;
+                indexedColdSeries = coldSeries;
                 indexedPool = pool;
+                indexedCatalog = catalog;
             }
-            return trends.TryGetValue(card.Name, out var status) ? status : Status.Normal;
+            if (trends.TryGetValue(card.Name, out var bannedStatus) && bannedStatus == Status.Banned)
+                return Status.Banned;
+            bool hotHit = catalog.Belongs(card.Id, hotSeries);
+            bool coldHit = catalog.Belongs(card.Id, coldSeries);
+            if (hotHit) return Status.Hot;
+            if (coldHit) return Status.Cold;
+            return Status.Normal;
         }
     }
 
@@ -304,6 +334,12 @@ namespace DeepSpaceYGO
         public int offset, outstanding;
         public List<PrizeNotice> notices=new List<PrizeNotice>();
         public Agenda agenda;
+        public int merchantWeek;
+        public int[] merchantDays;
+        [NonSerialized] ArchetypeCatalog catalog = ArchetypeCatalog.Empty;
+        [NonSerialized] OcgBanBook bans = OcgBanBook.Empty;
+
+        internal void BindBans(OcgBanBook book) => bans = book ?? OcgBanBook.Empty;
 
         private static readonly string[] FixedNames = { "洛星", "南柯", "伊芙", "白隼", "赤砂", "灯塔", "小满", "墨羽" };
 
@@ -337,20 +373,28 @@ namespace DeepSpaceYGO
         private void RepairTrends(Week week, CardPool pool)
         {
             if (week == null || !week.Settled) return;
-            int total = Week.BannedCount + Week.HotCount + Week.ColdCount;
-            if (week.banned?.Length == Week.BannedCount && week.hot?.Length == Week.HotCount && week.cold?.Length == Week.ColdCount &&
-                week.banned.Concat(week.hot).Concat(week.cold).Select(id => pool.Find(id)?.Name)
-                    .Where(n => n != null).Distinct().Count() == total) return;
-            week.AssignTrends(pool, Stream(week.number, 104729));
+            if (!bans.Matches(week)) week.AssignBans(bans);
+            if (!week.SeriesReady(catalog)) week.AssignSeries(catalog, Stream(week.number, 130363));
+            week.hot = Array.Empty<string>();
+            week.cold = Array.Empty<string>();
         }
 
-        public void Sync(int day, bool bedtime, CardPool pool)
+        public void Sync(int day, bool bedtime, CardPool pool, ArchetypeCatalog archetypes = null)
         {
             if (day < 1) return;
+            catalog = archetypes ?? catalog ?? ArchetypeCatalog.Empty;
             EnsureRoster(pool);
             RepairTrends(result, pool);
             if (current != result) RepairTrends(current, pool);
-            if (agenda == null || agenda.day != day) agenda = Agenda.Plan(day, seed, pool);
+            int weekNumber = 1 + (day - 1) / 7;
+            if (merchantWeek != weekNumber || merchantDays == null || merchantDays.Length < 2 ||
+                merchantDays[0] != 0 || merchantDays.Distinct().Count() != merchantDays.Length)
+            {
+                merchantWeek = weekNumber;
+                merchantDays = Agenda.PlanMerchantDays(weekNumber, seed);
+            }
+            if (agenda == null || agenda.day != day) agenda = Agenda.Plan(day, seed, pool, catalog, merchantDays);
+            else agenda.RepairLegacy(pool, catalog, seed);
             int number = 1 + (day - 1) / 7;
             if (current == null || current.number != number)
             {
@@ -375,7 +419,8 @@ namespace DeepSpaceYGO
 
         private void Settle(CardPool pool)
         {
-            current.Finish(pool, Stream(current.number, 104729));
+            current.Finish(pool, Stream(current.number, 104729), catalog: catalog);
+            current.AssignTrends(pool, Stream(current.number, 104729), catalog, bans);
             if (current.stake > 0 && current.order[0] == current.pick)
             {
                 current.paid = checked(current.stake * Week.Odds);
@@ -389,7 +434,8 @@ namespace DeepSpaceYGO
             playerRank = 0;
             if(current==null || pool==null || current.players?.Length!=8 ||
                !current.CanEnter(weekendClosed,playerDeck,pool)) return false;
-            current.Finish(pool, Stream(current.number, 104729), playerDeck, playerName);
+            current.Finish(pool, Stream(current.number, 104729), playerDeck, playerName, catalog);
+            current.AssignTrends(pool, Stream(current.number, 104729), catalog, bans);
             if (current.stake > 0 && current.order[0] == current.pick)
             {
                 current.paid = checked(current.stake * Week.Odds);
@@ -406,9 +452,9 @@ namespace DeepSpaceYGO
         {
             int today = vanillaDay + offset;
             offset += 7 - (today - 1) % 7;
-            Sync(vanillaDay + offset, false, pool);
+            Sync(vanillaDay + offset, false, pool, catalog);
         }
 
-        public Status StatusOf(Card card,CardPool pool) => result?.Classify(card,pool) ?? Status.Normal;
+        public Status StatusOf(Card card,CardPool pool) => result?.Classify(card,pool,catalog) ?? Status.Normal;
     }
 }

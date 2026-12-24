@@ -363,6 +363,10 @@ namespace DeepSpaceYGO
                 string ban1 = CardName(result.banned[0]);
                 banBody = $"经过卡牌委员会讨论，{ban1}卡太过强势，将设为禁卡。";
             }
+            else if (hasResult)
+            {
+                banBody = "本周真实 OCG 变更名单没有命中当前卡池，因此没有禁卡行情。";
+            }
             else
             {
                 banBody = "卡牌委员会正在评估本周赛事表现，首期禁卡名单将于下周一公布。";
@@ -372,19 +376,15 @@ namespace DeepSpaceYGO
             string marketBody;
             if (hasResult)
             {
-                string champName = result.players[result.order[0]].name;
-                var coldIds = (result.cold != null && result.cold.Length > 0)
-                    ? result.cold
-                    : (result.players[result.order[result.order.Length - 1]].deck ?? Array.Empty<string>());
-                var coldNames = coldIds.Select(CardName).Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(2).ToArray();
-                string coldMention = coldNames.Length >= 2
-                    ? $"{coldNames[0]}、{coldNames[1]}等卡"
-                    : (coldNames.Length == 1 ? $"{coldNames[0]}等卡" : "部分冷门卡");
-                marketBody = $"{champName}选手的主力卡成为热门卡，价格大涨；{coldMention}则成为冷门卡。";
+                string hotName = SeriesLabel(result.hotSeries);
+                string coldName = SeriesLabel(result.coldSeries);
+                marketBody = string.IsNullOrEmpty(hotName) || string.IsNullOrEmpty(coldName)
+                    ? "本周系列行情尚未完成迁移，价格将在读档后按热门与冷门系列结算。"
+                    : $"本周{hotName}受到卡牌委员会加强，引发众多选手购买，而{coldName}惨遭削弱，变得无人问津。";
             }
             else
             {
-                marketBody = "本周赛事尚未结算，热门卡与冷门卡行情将在下周一同步更新。";
+                marketBody = "本周赛事尚未结算，热门系列与冷门系列行情将在下周一同步更新。";
             }
 
             return new[]

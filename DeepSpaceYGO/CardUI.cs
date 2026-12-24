@@ -79,24 +79,50 @@ namespace DeepSpaceYGO
             onOverlayClosed = onClosed;
         }
 
+        internal static Canvas EffectiveCanvas(Transform t)
+        {
+            if (t == null) return null;
+            var cur = t.GetComponentInParent<Canvas>();
+            while (cur != null && !cur.isRootCanvas && !cur.overrideSorting)
+            {
+                var p = cur.transform.parent;
+                cur = p != null ? p.GetComponentInParent<Canvas>() : null;
+            }
+            return cur;
+        }
+
         public static CardUI CreateOverlay(StarArt art, string name, int width, int height, int sortingOrder,
-            float dimAlpha, Action onClosed = null, Action onBackdropClick = null)
+            float dimAlpha, Action onClosed = null, Action onBackdropClick = null, Transform hostLayer = null)
         {
             var mgr = CustomUIManager.Instance;
             if (mgr == null) return null;
-            var layer = mgr.GetLayerRoot(CustomUIManager.LAYER_PAPER);
+            var layer = hostLayer
+                ?? mgr.GetLayerRoot(CustomUIManager.LAYER_PAPER)
+                ?? mgr.GetLayerRoot(CustomUIManager.LAYER_OVERLAY);
             if (layer == null) return null;
             var root = new GameObject(name, typeof(RectTransform));
             root.transform.SetParent(layer, false);
+            root.transform.SetAsLastSibling();
             var rootRt = (RectTransform)root.transform;
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
+            rootRt.localScale = Vector3.one;
+            rootRt.localPosition = new Vector3(rootRt.localPosition.x, rootRt.localPosition.y, 0f);
 
+            var parentCanvas = EffectiveCanvas(layer);
             var canvas = root.AddComponent<Canvas>();
             canvas.overrideSorting = true;
-            canvas.sortingOrder = sortingOrder;
+            if (parentCanvas != null)
+            {
+                canvas.sortingLayerID = parentCanvas.sortingLayerID;
+                canvas.renderMode = parentCanvas.renderMode;
+                canvas.worldCamera = parentCanvas.worldCamera;
+                canvas.planeDistance = parentCanvas.planeDistance;
+                canvas.sortingOrder = Math.Max(sortingOrder, parentCanvas.sortingOrder + 50);
+            }
+            else canvas.sortingOrder = sortingOrder;
             root.AddComponent<GraphicRaycaster>();
 
             var bg = root.AddComponent<Image>();
@@ -227,8 +253,8 @@ namespace DeepSpaceYGO
             {
                 var fit=CardImages.Fit(picture.width,picture.height,134,196);
                 var im=Node(p,3+(134-fit.width)/2,3+(196-fit.height)/2,fit.width,fit.height)
-                    .gameObject.AddComponent<Image>();
-                im.sprite=sprite;
+                    .gameObject.AddComponent<RawImage>();
+                im.texture=picture;
                 im.raycastTarget=false;
                 if(back) im.color=new Color(.35f,.42f,.52f,.38f);
                 return face;

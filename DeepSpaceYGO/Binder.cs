@@ -15,11 +15,19 @@ namespace DeepSpaceYGO
         {
             book.SetStack(1);
             book.mayStackItemFunc=(_,__)=>false;
-            book.mayActivateSlotItemFunc=(item,inv,slot)=>enabled && GeneralHelper.IsItemEffectivelyOwned(item);
+            book.mayActivateSlotItemFunc=(item,inv,slot)=>
+                enabled && GeneralHelper.IsItemEffectivelyOwned(item) && !OpeningPointerLocked;
             book.canActivateSlotItemFunc=book.mayActivateSlotItemFunc;
             book.onActivateSlotItemFunc=(item,inv,slot)=>
             {
-                if (enabled && GeneralHelper.IsItemEffectivelyOwned(item)) ShowAlbum();
+                if (!enabled || !GeneralHelper.IsItemEffectivelyOwned(item)) return;
+                if (OpeningPointerLocked || BinderDragBlocksOpen())
+                {
+                    LogOpeningInput(OpeningPointerLocked ? "block-open-book" : "block-open-drag", "Mouse0");
+                    return;
+                }
+                LogOpeningInput("activate-slot-item", "Mouse0");
+                OpenBook(item);
             };
             WireBinderDrop(book);
             book.onLoaded=restored =>
@@ -39,22 +47,35 @@ namespace DeepSpaceYGO
             if (book.child?.child is GameInventory oldInv)
             {
                 foreach (var residual in oldInv.childItems.ToArray())
-                    AbsorbCardIntoAlbum(residual);
+                    if (!AbsorbCardIntoAlbum(residual, book, true)) return;
             }
             if (book.child != null) book.SetContentWindow(null);
         }
 
-        private void AbsorbCardIntoAlbum(GameItem item)
+        private bool AbsorbCardIntoAlbum(GameItem item, GameItem book, bool legacy=false)
         {
             var card = ResolveCard(item);
-            if (item == null || card == null) return;
+            if (item == null || card == null) return false;
+            if (!legacy)
+            {
+                var books = Books(EmporiumEntry.Instance);
+                CheckMigration(books);
+                if (!CanAccessBook(book) || !GeneralHelper.IsItemEffectivelyOwned(item) ||
+                    (item.parentInventory != null && !item.MayRemove())) return false;
+            }
+            var target = BinderStorage.Read(book);
             int count = Math.Max(1, item.unitCount);
-            album.AddStored(card, count);
-            SaveAlbumState();
+            if (target == null || target.Cards.StoredCount(card)>int.MaxValue-count) return false;
+            target.Cards.AddStored(card, count);
+            if (!target.Commit()) return false;
             item.Destroy();
-            log.Log($"已将 {card.Name}（{card.DisplayRarity}） ×{count} 收入游戏王卡册");
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
-                ShowAlbum();
+            if (!legacy)
+            {
+                Remember(new[]{card});
+                log.Log($"已将 {card.Name}（{card.DisplayRarity}） ×{count} 收入游戏王卡册");
+                RefreshOpenAlbum(book);
+            }
+            return true;
         }
 
         private void WireBinderDrop(GameItem book)
@@ -69,7 +90,7 @@ namespace DeepSpaceYGO
             book.onItemTargetThisFunc = (dragged, target) =>
             {
                 if (!AcceptsCard(dragged, target)) return;
-                AbsorbCardIntoAlbum(dragged);
+                AbsorbCardIntoAlbum(dragged, target);
             };
         }
 
@@ -77,7 +98,7 @@ namespace DeepSpaceYGO
         {
             book.SetShape(new GridShapeBuilder(4,3).SetDataFill(1).Build());
             book.name="游戏王卡册";
-            book.shortDescription="拖入实体卡牌即可自动收录与叠放；右键使用打开活页卡册（Ctrl+B）。";
+            book.shortDescription="一本精美的卡册，千万不要遗失了。";
             book.RemoveAllGameItemType();
             book.SetType(TypeHelper.TOOL);
             book.SetGameItemType(TypeHelper.TOOL);
@@ -93,20 +114,21 @@ namespace DeepSpaceYGO
             internal static void Postfix(GameItem __instance,bool __1,ref long __result)
             {
                 if(!__1 || __instance?.identifier!=BinderId || Active?.pool==null) return;
-                __result=Album.EmptyValue+Active.BinderTotal;
+                __result=Album.EmptyValue+(BinderStorage.Read(__instance)?.Cards.Total(Active.pool,Active.market,Active.league) ?? 0);
             }
         }
 
         internal const string MentorId="deep_space_ygo.mentor_binder";
         internal const string NoteTitle="导师笔记：游戏王卡牌";
         internal const string NoteBody=
-            "每周末都会举行决斗者大赛，大赛的结果将会在周一早上公布，你可以从报纸上看到。大赛的奖金虽然你拿不到，但是大赛的结果会影响卡牌的价格，冠军使用的卡牌一般都会成为热门卡而价格暴涨，而失败者的卡牌通常都会价格暴跌。\n\n"+
+            "每周末都会举行决斗者大赛，大赛的结果将会在周一早上公布，你可以从报纸上看到。大赛的奖金虽然你拿不到，但是大赛的结果会影响卡牌的价格，热门系列会涨价，冷门系列会跌价。\n\n"+
             "决斗者委员会每周都会公布禁卡表，禁卡不允许使用，因此没有决斗者会买，但是收藏家却偏好，往往愿意出大价钱。\n\n"+
-            "有一些情怀党愿意花大价钱买他们喜欢的卡牌。\n\n"+
-            "每周一卡牌商人都会上门出货，记得克制，不要全拿来买卡牌了，买之前记得喷香水。";
+            "有一些情怀党愿意花大价钱买他们喜欢的系列。\n\n"+
+            "卡牌商人每周一会上门出货，其余日子还可能再来一到两次，记得克制，不要全拿来买卡牌了，买之前记得喷香水。";
 
         private bool BinderGiven => ModHelper.GetModDataBool(id,"binder_gifted",false);
         private bool NoteGiven => ModHelper.GetModDataBool(id,"mentor_note_gifted",false);
+        private bool LuckyGiven => ModHelper.GetModDataBool(id,"mentor_lucky_gifted",false);
         private bool MentorStarted => ModHelper.GetModDataBool(id,"mentor_binder_event_started",false);
         private bool MentorDone => ModHelper.GetModDataBool(id,"mentor_binder_event_done",false);
 
@@ -148,13 +170,16 @@ namespace DeepSpaceYGO
             int legacy=ModHelper.GetModDataInt(id,GiftKey,0);
             if(!BinderGiven && legacy==3) MarkBinder();
             var store=EmporiumEntry.Instance;
-            if(store!=null && (!BinderGiven || (MentorStarted && !NoteGiven)))
+            if(store!=null && (!BinderGiven || (MentorStarted && (!NoteGiven || !LuckyGiven))))
             {
                 var items=GiftItems(store);
                 if(!BinderGiven && Intro.AlreadyReceived(legacy,BinderGiven,OwnsBinder(items))) MarkBinder();
                 if(MentorStarted && !NoteGiven && items.Any(i=>i?.identifier=="tutorial_page" &&
                     i.ReadTagString("TUTORIAL_PAGE_TITLE")==NoteTitle && GeneralHelper.IsItemEffectivelyOwned(i)))
                     ModHelper.SetModDataBool(id,"mentor_note_gifted",true);
+                if(MentorStarted && !LuckyGiven && items.Any(i=>i?.identifier==Market.LuckyCard &&
+                    GeneralHelper.IsItemEffectivelyOwned(i)))
+                    ModHelper.SetModDataBool(id,"mentor_lucky_gifted",true);
             }
             UpdateGiftStatus();
         }
@@ -162,7 +187,7 @@ namespace DeepSpaceYGO
         private void UpdateGiftStatus()
         {
             bool started=MentorStarted;
-            if(Intro.Complete(started,BinderGiven,NoteGiven))
+            if(Intro.Complete(started,BinderGiven,NoteGiven,LuckyGiven))
                 ModHelper.SetModDataBool(id,"mentor_binder_event_done",true);
             pendingBinder=started && !MentorDone;
         }
@@ -295,9 +320,11 @@ namespace DeepSpaceYGO
                 Intro.Deliver(MentorStarted,MentorDone,BinderGiven,NoteGiven,
                     ()=>PlaceGift(ModHelper.SpawnItem(BinderId),store.invElement,store.frontInvinvElement),
                     MarkBinder,()=>PlaceGift(MakeNote(),store.invElement,store.frontInvinvElement),
-                    ()=>ModHelper.SetModDataBool(id,"mentor_note_gifted",true));
+                    ()=>ModHelper.SetModDataBool(id,"mentor_note_gifted",true),
+                    ()=>PlaceGift(ModHelper.SpawnItem(Market.LuckyCard),store.invElement,store.frontInvinvElement),
+                    ()=>ModHelper.SetModDataBool(id,"mentor_lucky_gifted",true),LuckyGiven);
                 UpdateGiftStatus();
-                if(!pendingBinder) log.Log("YGO mentor gifts delivered: binder + tutorial_page");
+                if(!pendingBinder) log.Log("YGO mentor gifts delivered: binder + tutorial_page + lucky_card");
             }
             catch(Exception ex)
             {

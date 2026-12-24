@@ -142,6 +142,7 @@ namespace DeepSpaceTCG
             int pendingAccentRank = -1, lastAccentRank = -1;
             float lastAccentTime = -10f;
             float zipEnd;
+            BinderStorage receipt;
             bool consumed, settled, disposed;
             float age, finish;
             Image flash;
@@ -150,8 +151,10 @@ namespace DeepSpaceTCG
             TextMeshProUGUI binderLabel,totalLabel;
             public bool Closed => disposed || ui == null || ui.OverlayRoot == null;
 
-            public TearShow(Entry owner, GameItem pack, string skin, Batch demo, List<PackPage> pages = null)
+            public TearShow(Entry owner, GameItem pack, string skin, Batch demo, List<PackPage> pages = null, BinderStorage delivered = null, List<Card> deposited = null)
             {
+                receipt = delivered;
+                depositedCards = deposited;
                 this.pages = pages;
                 this.owner = owner;
                 this.pack = pack;
@@ -166,7 +169,6 @@ namespace DeepSpaceTCG
                 }
                 if (ui == null)
                 {
-                    if (allCards != null) owner.StoreCardsIntoBinder(allCards);
                     disposed = true;
                     return;
                 }
@@ -298,7 +300,7 @@ namespace DeepSpaceTCG
                 else
                 {
                     var drawn = owner.DrawOpening(pack).ToList();
-                    var fresh = new HashSet<string>(drawn.Where(c => !owner.album.Known.Contains(c.Id)).Select(c => c.Id));
+                    var fresh = new HashSet<string>(drawn.Where(c => !owner.discovery.Known.Contains(c.Id)).Select(c => c.Id));
                     batch = new Batch(drawn, fresh, "", false);
                 }
                 ranks=batch.Cards.Select(c=>CardPool.Rank(c)).ToArray();
@@ -366,13 +368,12 @@ namespace DeepSpaceTCG
             public void Dispose(bool settle=true)
             {
                 if (disposed) return;
-                if (ResultVisible) owner.resultClosedFrame = Time.frameCount;
-                disposed = true;
-                if (settle && consumed && !settled && batch?.Demo != true)
+                if (ResultVisible)
                 {
-                    settled = true;
-                    owner.StoreCardsIntoBinder(SettlementCards);
+                    owner.resultClosedFrame = Time.frameCount;
+                    owner.ArmOpeningLeftReleaseGuard();
                 }
+                disposed = true;
                 if (flash != null) UnityEngine.Object.Destroy(flash.gameObject);
                 if (ui != null && ui.OverlayRoot != null) UnityEngine.Object.Destroy(ui.OverlayRoot);
                 if (owner.playing == this) owner.playing = null;
@@ -380,35 +381,16 @@ namespace DeepSpaceTCG
 
             void SettleToBinder()
             {
-                if (settled) { CloseShow(); return; }
                 settled = true;
-                if (!batch.Demo)
-                {
-                    owner.StoreCardsIntoBinder(SettlementCards);
-                    owner.log.Log($"已将 {SettlementCards.Count} 张新开卡牌存入宝可梦卡册");
-                }
                 CloseShow();
             }
 
             void SettleToBag()
             {
-                if (settled) { CloseShow(); return; }
-                settled = true;
-                if (!batch.Demo)
+                if (!settled && !batch.Demo)
                 {
-                    int placed = 0;
-                    var overflow = new List<Card>();
-                    foreach (var c in SettlementCards)
-                    {
-                        if (owner.PlaceCardToBagOrCounter(c)) placed++;
-                        else overflow.Add(c);
-                    }
-                    owner.Remember(SettlementCards);
-                    if (overflow.Count > 0)
-                    {
-                        owner.StoreCardsIntoBinder(overflow);
-                        owner.log.Log($"已放入背包/柜台 {placed} 张，空间不足的 {overflow.Count} 张已自动转存卡册。");
-                    }
+                    settled = true;
+                    owner.MoveOpeningToBag(receipt, SettlementCards);
                 }
                 CloseShow();
             }
@@ -616,6 +598,7 @@ namespace DeepSpaceTCG
                     heading.overflowMode=TextOverflowModes.Overflow;
                 }
                 binderLabel=ui.BinderButton(tray,SettleToBinder);
+                if (consumed && receipt==null) binderLabel.transform.parent.gameObject.SetActive(false);
                 var close=Box(tray,1001,18,40,42,RGB(0x594332));
                 Click(close,SettleToBag);
                 Label(close.transform,"×",0,0,40,42,25,amber);
@@ -628,8 +611,16 @@ namespace DeepSpaceTCG
             {
                 if (!batch.Demo && !consumed)
                 {
-                    if (!Consume(pack)) { CloseShow(); owner.Report(L.Ui("TearShow.changed")); return; }
+                    receipt = owner.OpeningBook();
+                    if (!owner.DeliverOpening(pack, batch.Cards.ToArray(), ref receipt))
+                    {
+                        CloseShow();
+                        owner.Report(L.Ui(Eligible(pack) ? "Interaction.full" : "TearShow.changed"));
+                        return;
+                    }
                     consumed = true;
+                    owner.OpeningDelivered(batch.Cards);
+                    if (receipt==null && binderLabel!=null) binderLabel.transform.parent.gameObject.SetActive(false);
                 }
                 closeBtn.gameObject.SetActive(false);
                 guide.gameObject.SetActive(false);

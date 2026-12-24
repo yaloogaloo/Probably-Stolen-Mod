@@ -1,0 +1,258 @@
+{
+  "effects": [
+    {
+      "id": "__default_pokemon_attack",
+      "trigger": "on_attack",
+      "actions": [
+        {
+          "op": "damage",
+          "target": "foe_active",
+          "amount": "attack"
+        }
+      ]
+    },
+    {
+      "id": "__default_item",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_supporter",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_stadium",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_energy",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_087",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_088",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_089",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_090",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_091",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_092",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_093",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_094",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_095",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_096",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_097",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_098",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_119",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_120",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_121",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_122",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_123",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_128",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_129",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "deep_space_tcg_expansion_sv10.sv10_132",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

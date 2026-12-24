@@ -16,11 +16,17 @@ namespace FoilWorkbench
     {
         public string card, tuning, candidate, output, action;
         public int rank=5, finish, view=-1, width=768, height=864;
-        public float x, y;
-        public bool suite, cardOnly, sheet, compareFoil;
+        public float x, y, time;
+        public int crystalMode=0;
+        public bool foilCandidate=true, timeDrive=true, silverTarget=true;
+        public float crystalStrength=1f, crystalDensity=1f, crystalSpectrum=1f, crystalMetal=1f, crystalParticle=1f;
+        public bool suite, cardOnly, sheet, compareFoil, motion;
+        public bool enhOverride, enhEnabled, compareEnhance;
+        public float enhSparkle, enhDensity=1f, enhFleck, enhPearl, enhEdge;
         public static Request Default() => new Request {
-            card=Path.Combine(Contract.Root,"Textures/cards/ygo_004.jpg"),
-            tuning=Path.Combine(Contract.Root,"foil_tuning.json")
+            card=Path.Combine(Contract.Root,"Textures/cards/ygo_007.jpg"),
+            tuning=Path.Combine(Contract.Root,"foil_tuning.json"),
+            rank=5, crystalMode=0, foilCandidate=true, silverTarget=true, timeDrive=true
         };
     }
 
@@ -29,6 +35,7 @@ namespace FoilWorkbench
         public string name, path;
         public Vector2 tilt;
         public Vector3 rotation;
+        public float time;
     }
 
     [Serializable] internal class Result
@@ -37,7 +44,14 @@ namespace FoilWorkbench
         public string status="error", error, gpu, api, unity, colorSpace, shader, shaderHash, contractHash,
                       material, card, tuningHash, candidate, structureHash, structure, cardSampler;
         public string sheet, analysis;
-        public float strength, rainbow, tiling, restMix;
+        public float strength, rainbow, tiling, restMix, time, gpuDrawMs;
+        public int crystalMode;
+        public bool foilCandidate, timeDrive;
+        public float crystalStrength, crystalDensity, crystalSpectrum, crystalMetal, crystalParticle;
+        public string renderMode;
+        public bool silverTarget;
+        public bool enhEnabled;
+        public float enhSparkle, enhDensity, enhFleck, enhPearl, enhEdge;
         public Vector2 cardPixels;
         public Rect uv;
         public Vector4 artRect, nameRect;
@@ -122,7 +136,20 @@ namespace FoilWorkbench
             var card=LoadCard(q.card);
             mat=Own(new Material(template));
             string json=File.ReadAllText(q.tuning);
-            Contract.Bind(mat,json,q.rank,q.finish,Vector2.zero);
+            Contract.Bind(mat,json,q.rank,q.finish,Vector2.zero,q.time);
+            ApplyCrystal();
+            if(q.enhOverride)
+            {
+                mat.SetFloat("_EnhEnabled",q.enhEnabled?1f:0f);
+                if(q.enhEnabled)
+                {
+                    mat.SetFloat("_EnhSparkleStrength",q.enhSparkle);
+                    mat.SetFloat("_EnhSparkleDensity",q.enhDensity>0f?q.enhDensity:1f);
+                    mat.SetFloat("_EnhFleckStrength",q.enhFleck);
+                    mat.SetFloat("_EnhPearlStrength",q.enhPearl);
+                    mat.SetFloat("_EnhEdgeStrength",q.enhEdge);
+                }
+            }
             if(q.view>=0) mat.SetFloat("_DebugView",q.view);
             int view=Mathf.RoundToInt(mat.GetFloat("_DebugView"));
             if(q.compareFoil)
@@ -184,7 +211,22 @@ namespace FoilWorkbench
                 tuningHash=Contract.Hash(File.ReadAllBytes(q.tuning)),candidate=q.candidate,
                 structure=q.rank<5?"none":slot,structureHash=q.rank<5?null:Contract.Hash(File.ReadAllBytes(path)),
                 strength=mat.GetFloat("_FoilStrength"),rainbow=mat.GetFloat("_RainbowStrength"),
-                tiling=mat.GetFloat("_FoilTiling"),restMix=mat.GetFloat("_RestMix")
+                tiling=mat.GetFloat("_FoilTiling"),restMix=mat.GetFloat("_RestMix"),
+                time=q.time,crystalMode=Mathf.RoundToInt(mat.GetFloat("_CrystalMode")),
+                foilCandidate=mat.GetFloat("_FoilCandidate")>0.5f,timeDrive=q.timeDrive,
+                crystalStrength=mat.GetFloat("_CrystalStrength"),
+                crystalDensity=mat.GetFloat("_CrystalDensity"),
+                crystalSpectrum=mat.GetFloat("_CrystalSpectrum"),
+                crystalMetal=mat.GetFloat("_CrystalMetal"),
+                crystalParticle=mat.GetFloat("_CrystalParticle"),
+                silverTarget=mat.GetFloat("_SilverTarget")>0.5f,
+                renderMode=mat.GetFloat("_SilverTarget")>0.5f ? "ASSET SILVER CANDIDATE" : "0.1.58 BASELINE",
+                enhEnabled=mat.GetFloat("_EnhEnabled")>0.5f,
+                enhSparkle=mat.GetFloat("_EnhSparkleStrength"),
+                enhDensity=mat.GetFloat("_EnhSparkleDensity"),
+                enhFleck=mat.GetFloat("_EnhFleckStrength"),
+                enhPearl=mat.GetFloat("_EnhPearlStrength"),
+                enhEdge=mat.GetFloat("_EnhEdgeStrength")
             };
             foreach(string key in mat.GetTexturePropertyNames().Where(k=>k.StartsWith("_Foil") && q.rank>0))
             {
@@ -202,6 +244,56 @@ namespace FoilWorkbench
             mat.SetFloat("_RestMix",info.restMix=restMix);
         }
 
+        public void AdjustEnhance(bool enabled,float sparkle,float density,float fleck,float pearl,float edge)
+        {
+            mat.SetFloat("_EnhEnabled",(info.enhEnabled=enabled)?1f:0f);
+            mat.SetFloat("_EnhSparkleStrength",info.enhSparkle=sparkle);
+            mat.SetFloat("_EnhSparkleDensity",info.enhDensity=density);
+            mat.SetFloat("_EnhFleckStrength",info.enhFleck=fleck);
+            mat.SetFloat("_EnhPearlStrength",info.enhPearl=pearl);
+            mat.SetFloat("_EnhEdgeStrength",info.enhEdge=edge);
+        }
+
+        public void ApplyCrystal()
+        {
+            bool candidate=q.foilCandidate;
+            bool silver=candidate && q.silverTarget && q.rank==5;
+            int mode=0;
+            mat.SetFloat("_TimeParam", q.time);
+            mat.SetFloat("_FoilCandidate", candidate && q.rank>=3 && q.rank<=4 ? 1f : 0f);
+            mat.SetFloat("_CrystalMode", mode);
+            mat.SetFloat("_SilverTarget", silver ? 1f : 0f);
+            mat.SetFloat("_CrystalStrength", q.crystalStrength);
+            mat.SetFloat("_CrystalDensity", q.crystalDensity);
+            mat.SetFloat("_CrystalSpectrum", q.crystalSpectrum);
+            mat.SetFloat("_CrystalMetal", q.crystalMetal);
+            mat.SetFloat("_CrystalParticle", q.crystalParticle);
+            if(info==null) return;
+            info.time=q.time;
+            info.crystalMode=mode;
+            info.silverTarget=silver;
+            info.foilCandidate=candidate && q.rank>=3;
+            info.timeDrive=q.timeDrive;
+            info.crystalStrength=q.crystalStrength;
+            info.crystalDensity=q.crystalDensity;
+            info.crystalSpectrum=q.crystalSpectrum;
+            info.crystalMetal=q.crystalMetal;
+            info.crystalParticle=q.crystalParticle;
+            info.renderMode=silver ? "ASSET SILVER CANDIDATE" : "0.1.58 BASELINE";
+        }
+
+        public void AdjustCrystal(bool candidate,int mode,float strength,float density,float spectrum,float metal,float particle)
+        {
+            q.foilCandidate=candidate;
+            q.crystalMode=mode;
+            q.crystalStrength=strength;
+            q.crystalDensity=density;
+            q.crystalSpectrum=spectrum;
+            q.crystalMetal=metal;
+            q.crystalParticle=particle;
+            ApplyCrystal();
+        }
+
         public Vector2 ToLocal(Vector2 offset)
         {
             // Invert the current orthographic projection before applying the game's
@@ -212,19 +304,27 @@ namespace FoilWorkbench
             return Quaternion.Inverse(t.localRotation)*point;
         }
 
+        public void SetTime(float time) { q.time=time; mat.SetFloat("_TimeParam", time); if(info!=null) info.time=time; }
+        public float GetFloat(string name) => mat.GetFloat(name);
+
         public Vector3 Draw(Vector2 tilt, float hover=1)
         {
             if(q.rank==0) tilt=Vector2.zero;
-            float x=tilt.x,y=tilt.y;
+            float x=Mathf.Clamp(tilt.x,-1f,1f), y=Mathf.Clamp(tilt.y,-1f,1f);
             var angles=Contract.Step(face.rectTransform.rect,Vector2.zero,0,ref hover,ref x,ref y);
             face.rectTransform.localEulerAngles=angles;
             mat.SetVector("_Tilt",new Vector4(x,y,0,0));
+            mat.SetFloat("_TimeParam", q.time);
             face.SetMaterialDirty();
             Canvas.ForceUpdateCanvases();
             var old=ShaderUtil.allowAsyncCompilation;
             try {
                 ShaderUtil.allowAsyncCompilation=false;
+                var gpuTimer=System.Diagnostics.Stopwatch.StartNew();
                 camera.Render();
+                GL.Flush();
+                gpuTimer.Stop();
+                if(info!=null) info.gpuDrawMs=(float)gpuTimer.Elapsed.TotalMilliseconds;
                 if(ShaderUtil.ShaderHasError(face.materialForRendering.shader) || face.canvasRenderer.materialCount==0)
                     throw new Exception("GPU draw failed");
             } finally { ShaderUtil.allowAsyncCompilation=old; }
@@ -235,7 +335,7 @@ namespace FoilWorkbench
         {
             directory=directory??q.output;
             var frame=new Frame { name=name, tilt=q.rank==0?Vector2.zero:tilt, rotation=Draw(tilt),
-                path=Path.Combine(directory,name+".png") };
+                path=Path.Combine(directory,name+".png"), time=q.time };
             var old=RenderTexture.active;
             var pixels=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
             try

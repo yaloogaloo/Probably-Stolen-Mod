@@ -56,5 +56,43 @@
     "v4Saturation": 1.27,
     "v4Direction": 1.0,
     "v4Coupling": 1.0
+  },
+  "enhancement": {
+    "enabled": true,
+    "rank3_ur": {
+      "microSparkleStrength": 0.22,
+      "microSparkleDensity": 0.85,
+      "metallicFlecksStrength": 0.18,
+      "pearlescentStrength": 0.16,
+      "edgeSpecularStrength": 0.22
+    },
+    "rank4_utr": {
+      "microSparkleStrength": 0.28,
+      "microSparkleDensity": 0.90,
+      "metallicFlecksStrength": 0.26,
+      "pearlescentStrength": 0.20,
+      "edgeSpecularStrength": 0.28
+    },
+    "rank5_ser": {
+      "microSparkleStrength": 0.52,
+      "microSparkleDensity": 1.05,
+      "metallicFlecksStrength": 0.40,
+      "pearlescentStrength": 0.32,
+      "edgeSpecularStrength": 0.40
+    },
+    "rank6_20th": {
+      "microSparkleStrength": 0.68,
+      "microSparkleDensity": 1.15,
+      "metallicFlecksStrength": 0.52,
+      "pearlescentStrength": 0.38,
+      "edgeSpecularStrength": 0.54
+    },
+    "rank7_25th": {
+      "microSparkleStrength": 0.82,
+      "microSparkleDensity": 1.20,
+      "metallicFlecksStrength": 0.62,
+      "pearlescentStrength": 0.44,
+      "edgeSpecularStrength": 0.70
+    }
   }
 }

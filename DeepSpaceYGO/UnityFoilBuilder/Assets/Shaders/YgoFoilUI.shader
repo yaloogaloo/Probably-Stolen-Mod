@@ -67,6 +67,28 @@ Shader "DeepSpaceYGO/YgoFoilUI"
         _ColorMask ("Color Mask", Float) = 15
 
         [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use Alpha Clip", Float) = 0
+
+        _EnhEnabled ("Enhancement Enabled", Range(0, 1)) = 0
+        _EnhSparkleStrength ("Enh Micro Sparkle Strength", Range(0, 2)) = 0
+        _EnhSparkleDensity ("Enh Micro Sparkle Density", Range(0.2, 2.5)) = 1
+        _EnhFleckStrength ("Enh Metallic Flecks Strength", Range(0, 2)) = 0
+        _EnhPearlStrength ("Enh Pearlescent Strength", Range(0, 2)) = 0
+        _EnhEdgeStrength ("Enh Edge Specular Strength", Range(0, 2)) = 0
+
+        // Rank 5 crystal experiment. 0=off/baseline, 1=crystal, 2=crystal+spectrum, 3=full.
+        _CrystalMode ("Crystal Mode", Float) = 0
+        _CrystalStrength ("Crystal Strength", Float) = 1
+        _CrystalDensity ("Crystal Density", Float) = 1
+        _CrystalSpectrum ("Crystal Spectrum", Float) = 1
+        _CrystalMetal ("Crystal Metal", Float) = 1
+        _CrystalParticle ("Crystal Particle", Float) = 1
+        _FoilCandidate ("Foil Candidate", Float) = 1
+        _SilverTarget ("Silver Target", Float) = 0
+        _FoilMosaic ("Silver Mosaic Crystal", 2D) = "black" {}
+        _FoilSecret2 ("Silver Secret Spectrum", 2D) = "black" {}
+        _FoilGlint ("Silver Star Glint", 2D) = "black" {}
+        _FoilBurst ("Silver Star Burst", 2D) = "black" {}
+        _FoilSilverMetal ("Silver Leaf Metal", 2D) = "gray" {}
     }
 
     SubShader
@@ -160,6 +182,11 @@ Shader "DeepSpaceYGO/YgoFoilUI"
             sampler2D _FoilV2Ortho;
             sampler2D _FoilV3Diag;
             sampler2D _FoilV3Ortho;
+            sampler2D _FoilMosaic;
+            sampler2D _FoilSecret2;
+            sampler2D _FoilGlint;
+            sampler2D _FoilBurst;
+            sampler2D _FoilSilverMetal;
             float _CardAspect;
 
             float _FoilEnabled;
@@ -177,6 +204,14 @@ Shader "DeepSpaceYGO/YgoFoilUI"
             float _SpecStrength;
             float _RestMix;
             float _DebugView;
+
+            float _EnhEnabled;
+            float _EnhSparkleStrength;
+            float _EnhSparkleDensity;
+            float _EnhFleckStrength;
+            float _EnhPearlStrength;
+            float _EnhEdgeStrength;
+            float _FoilCandidate;
 
             float Luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
@@ -357,6 +392,9 @@ Shader "DeepSpaceYGO/YgoFoilUI"
             }
 
             #include "FoilV4.cginc"
+            #include "FoilEnhance.cginc"
+            #include "FoilCrystal.cginc"
+            #include "FoilSilverTarget.cginc"
 
             void ApplyV4GoldBorder(inout float3 rgb, float2 uv, float2 artUv, float artM, float2 tilt, float3 origRgb)
             {
@@ -608,12 +646,30 @@ Shader "DeepSpaceYGO/YgoFoilUI"
                 float dbgW = 0;
                 float3 dbgFoilSrc = 0;
                 float3 dbgContrib = 0;
-                if (_FoilEnabled > 0.5 && rank > 4.5)
+                float silverRank5 = (rank > 4.5 && rank < 5.5 && _SilverTarget > 0.5) ? 1 : 0;
+                float crystalMode = (rank > 5.5) ? 0 : ((rank > 4.5 && silverRank5 < 0.5) ? _CrystalMode : 0);
+                if (crystalMode < 0.5 && silverRank5 < 0.5 && _FoilEnabled > 0.5 && rank > 4.5)
                 {
                     ApplyFoilV4(color.rgb,uv,tilt,artM,rank,dbgStructL,dbgGate,dbgW,dbgFoilSrc,dbgContrib);
                     if (rank > 6.5 && dbgView == 0)
                         ApplyV4GoldBorder(color.rgb,uv,artUv,artM,tilt,origRgb);
                 }
+
+                if (_EnhEnabled > 0.5 && rank > 2.5 && dbgView == 0 && silverRank5 < 0.5 && (crystalMode < 0.5 || rank < 4.5))
+                    ApplyFoilEnhance(color.rgb, origRgb, uv, artUv, artM, nameRegion, tilt, rank, finish);
+
+                if (silverRank5 > 0.5 && dbgView == 0)
+                    ApplyFoilSilverTarget(color.rgb, origRgb, uv, artM, nameRegion, nameStroke, tilt, _TimeParam);
+
+                if (crystalMode > 0.5 && dbgView == 0 && silverRank5 < 0.5 && rank < 5.5)
+                {
+                    ApplyFoilCrystal(color.rgb, origRgb, uv, artM, nameRegion, nameStroke, tilt, rank, _TimeParam, crystalMode);
+                }
+
+                if (_FoilCandidate > 0.5 && dbgView == 0 && rank > 2.5 && rank < 3.5)
+                    ApplyRank3Gold(color.rgb, origRgb, uv, artM, nameRegion, nameStroke, tilt, _TimeParam);
+                if (_FoilCandidate > 0.5 && dbgView == 0 && rank > 3.5 && rank < 4.5)
+                    ApplyRank4ReliefAccent(color.rgb, origRgb, uv, artM, tilt, _TimeParam);
 
                 // Name metal for rank >= 1 (Rank 5 cold-silver / 6 crimson / 7 gold — name strokes only).
                 // Skip under DebugView so mask/weight layers stay readable.

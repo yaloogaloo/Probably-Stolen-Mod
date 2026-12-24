@@ -30,7 +30,7 @@ namespace FoilWorkbench
             return src.Substring(a, b-a);
         }
 
-        internal delegate void BindMaterial(Material mat, string json, int rank, int finish, Vector2 tilt);
+        internal delegate void BindMaterial(Material mat, string json, int rank, int finish, Vector2 tilt, float time);
         internal delegate Vector3 StepTilt(Rect rect, Vector2 local, float dt, ref float hover,
                                           ref float tiltX, ref float tiltY);
         internal static BindMaterial Bind;
@@ -52,9 +52,9 @@ namespace DeepSpaceYGO {
 public class YgoFoilFx {
     FoilTuning ActiveTuning;
     Material target;
-    public static void Bind(Material mat,string json,int rank,int finish,Vector2 tilt) {
+    public static void Bind(Material mat,string json,int rank,int finish,Vector2 tilt,float time) {
         var host=new YgoFoilFx { target=mat, ActiveTuning=new FoilTuning(json) };
-        host.PushFoilProps(mat,rank,finish,0f,tilt.x,tilt.y);
+        host.PushFoilProps(mat,rank,finish,time,tilt.x,tilt.y);
     }
     public static Vector3 Step(Rect rect,Vector2 local,float dt,ref float hover,ref float tiltX,ref float tiltY) {
         bool over=false;

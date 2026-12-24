@@ -15,7 +15,8 @@ namespace DeepSpaceTCG
         {
             readonly List<PackPage> pages;
             readonly List<Card> allCards;
-            List<Card> SettlementCards => allCards ?? batch.Cards;
+            readonly List<Card> depositedCards;
+            List<Card> SettlementCards => depositedCards ?? allCards ?? batch.Cards;
             internal bool ResultVisible => tray != null && tray.gameObject.activeSelf;
             int pageIndex;
             long grandTotal;

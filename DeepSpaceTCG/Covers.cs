@@ -156,6 +156,16 @@ namespace DeepSpaceTCG
             catch (Exception ex) { log.Error($"TCG premium_pack: {ex.Message}"); }
             try
             {
+                var srTex = art.PackSkin("sr_pack");
+                if (srTex != null)
+                {
+                    var sp = BuildPackSprite(srTex, 128, 192, hiPpu);
+                    if (sp != null) mod.Sprites["sr_pack"] = sp;
+                }
+            }
+            catch (Exception ex) { log.Error($"TCG sr_pack: {ex.Message}"); }
+            try
+            {
                 var tokTex = art.FoilToken();
                 if (tokTex != null)
                 {

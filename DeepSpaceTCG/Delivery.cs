@@ -9,14 +9,14 @@ namespace DeepSpaceTCG
         internal static bool TryPack<T>(Card[] draw, Func<Card, List<T>, bool> place,
             Func<bool> consume, Action<T> destroy)
         {
-            if (draw.Length != 5) throw new ArgumentException("Expected five cards");
-            var staged = new List<T>(5);
+            if (draw == null || draw.Length == 0) return false;
+            var staged = new List<T>(draw.Length);
             bool committed = false;
             try
             {
                 foreach (Card card in draw)
                     if (!place(card, staged)) return false;
-                committed = staged.Count == 5 && consume();
+                committed = staged.Count == draw.Length && consume();
                 return committed;
             }
             finally

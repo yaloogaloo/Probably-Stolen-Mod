@@ -246,7 +246,7 @@ namespace DeepSpaceTCG
                             // Reserve the counter origin before any pack. Refills only use packIds.
                             var selection = ItemSelectHandler.current;
                             var equipped = selection == null ? null : selection.GetEquippedItem();
-                            if (!OwnsLuckyCard(EmporiumEntry.Instance, equipped) && random.Next(100) < 35)
+                            if (!OwnsLuckyCard(EmporiumEntry.Instance, equipped))
                             {
                                 var lucky = ModHelper.SpawnItem(Market.LuckyCard);
                                 if (lucky != null)
@@ -510,8 +510,13 @@ namespace DeepSpaceTCG
             var bonus=FanBonusFeature.Begin(__instance,out var percent,out _);
             __state=(bonus,percent);
         }
-        private static void Postfix((ItemFeature bonus,int percent) __state, ref long __result)
+        internal static void Postfix(GameItem __instance, (ItemFeature bonus,int percent) __state, ref long __result)
         {
+            if (__instance?.identifier == Entry.BinderId)
+            {
+                Entry.BinderEstimate.Postfix(__instance,true,ref __result);
+                return;
+            }
             if(__state.percent>100) __result=Visit.Quote(__result,__state.percent);
         }
         private static void Finalizer(GameItem __instance,(ItemFeature bonus,int percent) __state) =>

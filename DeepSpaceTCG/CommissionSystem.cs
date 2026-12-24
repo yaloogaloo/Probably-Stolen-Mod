@@ -331,111 +331,89 @@ namespace DeepSpaceTCG
             log.Log($"市场委托每日判定（Day {today}）：命中（roll={roll:F3} <= {chance:F2}），已激活 {req.id}（{req.title}，持续 {days} 天）");
         }
 
-        private sealed class CardDeliverBucket
+        internal sealed class CommissionSource
         {
             public Card Card;
+            public BinderStorage Storage;
+            public GameItem Item;
+            public int Available;
             public bool Locked;
-            public int BinderCount;
-            public readonly List<GameItem> EntityItems = new List<GameItem>();
-            public int TotalCount => BinderCount + EntityItems.Sum(x => Math.Max(1, x.unitCount));
-            public int Deliverable(int keepLocked) => Locked ? Math.Max(0, TotalCount - keepLocked) : TotalCount;
         }
 
-        private List<CardDeliverBucket> CollectDeliverableBuckets(CommissionRule rule, string targetParam)
+        internal List<CommissionSource> CommissionSources(CommissionRule rule, string targetParam, IEnumerable<GameItem> items)
         {
-            var map = new Dictionary<string, CardDeliverBucket>(StringComparer.Ordinal);
-            if (pool == null || rule == null) return new List<CardDeliverBucket>();
-
-            foreach (var kv in album.Stored)
+            var sources = new List<CommissionSource>();
+            if (pool == null || rule == null) return sources;
+            foreach (var it in items.Distinct())
             {
-                if (kv.Value <= 0) continue;
-                var card = pool.Find(kv.Key);
-                if (!MatchesCommissionCard(rule, targetParam, card)) continue;
-                map[card.Id] = new CardDeliverBucket
+                if (!CanUseItem(it)) continue;
+                if (it.identifier == BinderId)
                 {
-                    Card = card,
-                    Locked = album.IsLocked(card.Id),
-                    BinderCount = kv.Value
-                };
-            }
-
-            var emp = EmporiumEntry.Instance;
-            if (emp != null)
-            {
-                foreach (var it in emp.GetAllOwnedItems().Distinct())
-                {
-                    if (it == null || string.IsNullOrEmpty(it.identifier) || !it.MayRemove()) continue;
-                    if (!catalog.TryGetValue(it.identifier, out var card) || card == null) continue;
-                    if (!MatchesCommissionCard(rule, targetParam, card)) continue;
-                    if (!map.TryGetValue(card.Id, out var b))
+                    var storage = BinderStorage.Read(it);
+                    if (storage == null) continue;
+                    foreach (var pair in storage.Cards.Stored)
                     {
-                        b = new CardDeliverBucket { Card = card, Locked = album.IsLocked(card.Id) };
-                        map[card.Id] = b;
+                        var card = pool.Find(pair.Key);
+                        if (!MatchesCommissionCard(rule, targetParam, card)) continue;
+                        bool locked = storage.Cards.IsLocked(pair.Key);
+                        int available = pair.Value - (locked ? Math.Max(2,rule.lockedKeepCount) : 0);
+                        if (available > 0) sources.Add(new CommissionSource {
+                            Card=card, Item=it, Storage=storage, Available=available, Locked=locked });
                     }
-                    b.EntityItems.Add(it);
                 }
+                // Card definitions are non-stackable. Never destroy a malformed stack for one card.
+                else if (it.unitCount == 1 && it.identifier != null && catalog.TryGetValue(it.identifier,out var card)
+                    && MatchesCommissionCard(rule,targetParam,card))
+                    sources.Add(new CommissionSource { Card=card, Item=it, Available=1 });
             }
-            return map.Values.ToList();
+            return sources;
         }
 
-        internal int CountDeliverableCards(CommissionRule rule, string targetParam)
+        internal int CountDeliverableCards(CommissionRule rule, string targetParam) =>
+            (int)Math.Min(int.MaxValue, CommissionSources(rule,targetParam,InventoryItems(EmporiumEntry.Instance))
+                .Sum(s => (long)s.Available));
+
+        internal static bool ApplyCommission(List<CommissionSource> sources, int required, Func<List<GameItem>> inventory)
         {
-            if (rule == null) return 0;
-            int sum = 0;
-            foreach (var b in CollectDeliverableBuckets(rule, targetParam))
-                sum += b.Deliverable(rule.lockedKeepCount);
-            return sum;
+            if (required <= 0) return false;
+            var books = new HashSet<BinderStorage>();
+            var loose = new List<CommissionSource>();
+            int remaining = required;
+            foreach (var source in sources.OrderBy(s=>s.Locked).ThenByDescending(s=>s.Available)
+                .ThenBy(s=>s.Card.BasePrice))
+            {
+                int count = Math.Min(remaining,source.Available);
+                if (source.Storage != null)
+                {
+                    // Stage all deductions in detached snapshots, including multiple IDs in one book.
+                    if (source.Storage.Cards.TakeStored(source.Card.Id,count)!=count) return false;
+                    books.Add(source.Storage);
+                }
+                else loose.Add(source);
+                remaining -= count;
+                if (remaining == 0) break;
+            }
+            if (remaining != 0) return false;
+            var live = new HashSet<GameItem>(inventory());
+            if (books.Any(b=>!live.Contains(b.Book) || !CanUseItem(b.Book) || !b.Current) ||
+                loose.Any(s=>!live.Contains(s.Item) || !CanUseItem(s.Item) || s.Item.unitCount!=1 ||
+                    s.Item.identifier!=Market.Prefix+s.Card.Id)) return false;
+            foreach (var book in books) if (!book.Commit()) return false;
+            foreach (var source in loose)
+            {
+                source.Item.Destroy();
+                if (source.Item.parentInventory!=null) return false;
+            }
+            return true;
         }
 
         internal bool ConsumeCommissionCards(CommissionRule rule, string targetParam)
         {
             if (!enabled || rule == null) return false;
-            var buckets = CollectDeliverableBuckets(rule, targetParam)
-                .Where(b => b.Deliverable(rule.lockedKeepCount) > 0)
-                .OrderBy(b => b.Locked ? 1 : 0)
-                .ThenByDescending(b => b.Deliverable(rule.lockedKeepCount))
-                .ThenBy(b => b.Card.BasePrice)
-                .ToList();
-
-            int avail = buckets.Sum(b => b.Deliverable(rule.lockedKeepCount));
-            if (avail < rule.requiredCount) return false;
-
-            int remaining = rule.requiredCount;
-            bool binderChanged = false;
-            foreach (var b in buckets)
-            {
-                if (remaining <= 0) break;
-                int canTake = Math.Min(remaining, b.Deliverable(rule.lockedKeepCount));
-                if (canTake <= 0) continue;
-
-                int keep = b.Locked ? rule.lockedKeepCount : 0;
-                int entityTotal = b.EntityItems.Sum(x => Math.Max(1, x.unitCount));
-                int maxFromBinder = Math.Max(0, b.BinderCount - Math.Max(0, keep - entityTotal));
-                int takeBinder = Math.Min(canTake, maxFromBinder);
-                if (takeBinder > 0)
-                {
-                    int actual = album.TakeStored(b.Card.Id, takeBinder);
-                    canTake -= actual;
-                    remaining -= actual;
-                    if (actual > 0) binderChanged = true;
-                }
-
-                for (int i = 0; i < b.EntityItems.Count && canTake > 0; i++)
-                {
-                    var it = b.EntityItems[i];
-                    if (it == null) continue;
-                    int u = Math.Max(1, it.unitCount);
-                    if (u <= canTake)
-                    {
-                        it.Destroy();
-                        canTake -= u;
-                        remaining -= u;
-                    }
-                }
-            }
-
-            if (binderChanged) SaveAlbumState();
-            log.Log($"[DeepSpaceTCG] 市场委托 {rule.id} 已扣除 {rule.requiredCount - remaining} 张平卡");
+            List<GameItem> CurrentItems() => InventoryItems(EmporiumEntry.Instance);
+            var sources = CommissionSources(rule,targetParam,CurrentItems());
+            if (!ApplyCommission(sources,rule.requiredCount,CurrentItems)) return false;
+            log.Log($"[DeepSpaceTCG] 市场委托 {rule.id} 已扣除 {rule.requiredCount} 张平卡");
             return true;
         }
 
@@ -479,7 +457,7 @@ namespace DeepSpaceTCG
                 }
             }
 
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId)) ShowAlbum();
+            RefreshOpenAlbum();
             RefreshCommissionUI();
             log.Log($"[DeepSpaceTCG] 市场委托 {rule.id} 已发放 {granted} 枚宝可币（当前持有：{CountOwnedFoilTokens()}）");
         }

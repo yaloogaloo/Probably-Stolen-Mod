@@ -9,6 +9,8 @@ namespace DeepSpaceTCG
         public const string Pack = "deep_space_tcg.booster";
         public const string Pack151 = "deep_space_tcg.booster_151";
         public const string PremiumPack = "deep_space_tcg.premium_booster";
+        public const string SrPack = "deep_space_tcg.sr_booster";
+        public const int SrPackPrice = 3000;
         public const string FoilToken = "deep_space_tcg.foil_token";
         public const string LuckyCard = "deep_space_tcg.lucky_card";
         public const string Prefix = "deep_space_tcg.card.";

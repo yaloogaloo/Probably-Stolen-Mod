@@ -2,6 +2,7 @@ using System;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 
 namespace DeepSpaceTCG
@@ -65,7 +66,7 @@ namespace DeepSpaceTCG
                     item.name = card.DisplayName;
                 else if (item?.identifier != null && expansions.TryGetValue(item.identifier, out var dlc))
                     item.name = dlc.Title;
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId)) ShowAlbum();
+            RefreshOpenAlbum();
         }
 
         internal static CardPool LoadBasePool(Func<string,string> read, bool test, Action<string> warn, out string slots)
@@ -110,6 +111,27 @@ namespace DeepSpaceTCG
             LoadPremiumConfigs();
             int localized=pool.ReadNames(ModHelper.ReadModFileText(id,"card_download_map_zh.csv"));
             log.Log($"TCG 中文卡名 {localized}/{pool.Count}");
+            try
+            {
+                int battleRows = BattleCatalog.Load(ModHelper.ReadModFileText(id, "Data/battle_cards.csv"));
+                log.Log($"TCG battle_cards {battleRows}");
+            }
+            catch (Exception ex)
+            {
+                BattleCatalog.Clear();
+                log.Warning("TCG battle_cards.csv unavailable, using fallback battle specs: " + ex.Message);
+            }
+            try
+            {
+                int effectRows = EffectCatalog.LoadBase(ModHelper.ReadModFileText(id, "Data/battle_effects.json"));
+                log.Log($"TCG battle_effects {effectRows}");
+            }
+            catch (Exception ex)
+            {
+                EffectCatalog.Clear();
+                EffectCatalog.EnsureDefaults();
+                log.Warning("TCG battle_effects.json unavailable, using default DSL only: " + ex.Message);
+            }
             sv2aPool = pool.CreateSubset(c => c.Series != null && c.Series.Contains("151"));
             if (sv2aPool != null) log.Log($"TCG 内置系列包 SV2a(151): {sv2aPool.Count} cards");
             // Broken custom presets must never prevent physical items and saved IDs from registering.
@@ -123,8 +145,20 @@ namespace DeepSpaceTCG
             catalog.Add(Market.Pack, null);
             catalog.Add(Market.Pack151, null);
             catalog.Add(Market.PremiumPack, null);
+            catalog.Add(Market.SrPack, null);
             try { LoadExpansions(slots); }
             catch (Exception ex) { log.Warning("TCG expansion discovery interrupted: " + ex); }
+            foreach (var expansion in expansions.Values)
+            {
+                try
+                {
+                    string json = expansion.Read?.Invoke("battle_effects.json");
+                    if (string.IsNullOrWhiteSpace(json)) json = expansion.Read?.Invoke("Data/battle_effects.json");
+                    if (!string.IsNullOrWhiteSpace(json))
+                        EffectCatalog.RegisterPackEffects(expansion.Id, json);
+                }
+                catch (Exception ex) { log.Warning("TCG expansion effects " + expansion.Id + ": " + ex.Message); }
+            }
             foreach (Card card in pool.Cards) catalog.Add(Market.Prefix + card.Id, card);
             if (TypeHelper.MAJOR_TYPES_LIST != null && !TypeHelper.MAJOR_TYPES_LIST.Contains(Category))
                 TypeHelper.MAJOR_TYPES_LIST.Add(Category);
@@ -145,13 +179,13 @@ namespace DeepSpaceTCG
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Weekly", ShowLeague);
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "Reset Intro Album", ResetBinder);
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Open Packs", DebugOpenPack);
-            ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Album", ShowAlbum);
+            ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Album", () => OpenBook(Books(EmporiumEntry.Instance).FirstOrDefault()));
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Reload Art", () =>
             {
                 ClearPresentation();
                 art.Clear();
                 RefreshCovers(ModLoader.Mods.Find(m=>m.Manifest.ID==id));
-                if(EmporiumEntry.Instance!=null) ShowAlbum();
+                if(EmporiumEntry.Instance!=null) RefreshOpenAlbum();
             });
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG FX Preview", PreviewEffects);
             ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_COMMAND, "TCG Next Monday", Advance);
@@ -161,7 +195,7 @@ namespace DeepSpaceTCG
                 ModHelper.AddDebugFunction(id, ModHelper.DEBUG_CATEGORY_SPAWN, "TCG " + Visit.Title(selected),
                     () => ForceVisit(selected));
             }
-            log.Log($"TCG ready: {pool.Count} cards + {2+expansions.Count} boosters + 1 album | temp_test_mode={tempTestMode} | merchant={MerchantPrice} | decks={pool.Decks.Length}");
+            log.Log($"TCG ready: {pool.Count} cards + {3+expansions.Count} boosters + 1 album | temp_test_mode={tempTestMode} | merchant={MerchantPrice} | decks={pool.Decks.Length}");
             return true;
         }
 
@@ -225,6 +259,7 @@ namespace DeepSpaceTCG
             if (card == null)
                 item.SetSpriteAndShapeFromMod(id, expansions.TryGetValue(key,out var dlc) ? dlc.Skin
                     : key == Market.PremiumPack ? "premium_pack"
+                    : key == Market.SrPack ? "sr_pack"
                     : key == Market.Pack151 ? "pack_01" : "pack_02");
             else
                 item.SetSpriteAndShapeFromMod(id, EnsureCardItemSprite(card));
@@ -243,6 +278,7 @@ namespace DeepSpaceTCG
             if (pack == null) return "pack_01";
             if (expansions.TryGetValue(pack.identifier,out var dlc)) return dlc.Skin;
             if (pack.identifier == Market.PremiumPack) return "premium_pack";
+            if (pack.identifier == Market.SrPack) return "sr_pack";
             if (pack.identifier == Market.Pack151) return "pack_01";
             string s = pack.ReadTagString(PackSkinTag);
             return string.IsNullOrEmpty(s) ? "pack_02" : s;
@@ -282,6 +318,8 @@ namespace DeepSpaceTCG
                     if (expansions.TryGetValue(restored.identifier,out var dlc)) restored.SetSprite(id,dlc.Skin);
                     else if (restored.identifier == Market.PremiumPack)
                         restored.SetSprite(id, "premium_pack");
+                    else if (restored.identifier == Market.SrPack)
+                        restored.SetSprite(id, "sr_pack");
                     else if (restored.identifier == Market.Pack151)
                         restored.SetSprite(id, "pack_01");
                     else
@@ -301,11 +339,13 @@ namespace DeepSpaceTCG
         private void Refresh(GameItem item, Card card)
         {
             bool isPremiumPack = card == null && item.identifier == Market.PremiumPack;
+            bool isSrPack = card == null && item.identifier == Market.SrPack;
             bool isPack151 = card == null && item.identifier == Market.Pack151;
             string pack151Title = LocalizationManager.Language?.StartsWith("zh", StringComparison.Ordinal) == true
                 ? "宝可梦卡牌151 补充包" : "Pokemon Card 151 Booster";
             item.name = expansions.TryGetValue(item.identifier,out var dlc) ? dlc.Title
                 : isPack151 ? pack151Title
+                : isSrPack ? L.Ui("Entry.srPack")
                 : card == null ? L.Ui(isPremiumPack ? "Entry.premiumPack" : "Entry.pack") : card.DisplayName;
             int day = StoreStation.GetDayCounter();
             if (league != null && day >= 1)
@@ -317,7 +357,8 @@ namespace DeepSpaceTCG
             }
             var status = card == null ? Status.Normal : league.StatusOf(card,pool);
             int premium = market.Premium(status);
-            int price = isPremiumPack
+            int price = isSrPack ? Market.SrPackPrice
+                : isPremiumPack
                 ? (premiumPackConfig?.referencePrice > 0 ? premiumPackConfig.referencePrice : 25000)
                 : market.Price(card, premium);
             item.ModifyTag(DayTag, state => state.Enable().SetInt(day), false);
@@ -329,10 +370,13 @@ namespace DeepSpaceTCG
             else AnchorCard(item, card);
             if (card == null)
             {
-                item.shortDescription = L.Ui(isPremiumPack ? "Entry.premiumPackHelp" : "Entry.packHelp");
+                item.shortDescription = isSrPack ? L.Ui("Entry.srPackHelp")
+                    : L.Ui(isPremiumPack ? "Entry.premiumPackHelp" : "Entry.packHelp");
                 item.flavorText = "";
                 if (isPremiumPack)
                     CommonTooltipHelper.AddUniqueTypeTooltip(item, L.Ui("Entry.premiumPackTag"));
+                if (isSrPack)
+                    CommonTooltipHelper.AddUniqueTypeTooltip(item, L.Ui("Entry.srPackTag"));
             }
             else
             {
@@ -458,9 +502,8 @@ namespace DeepSpaceTCG
                     }
                 }
             }
-            if (CustomUIManager.Instance != null && CustomUIManager.Instance.IsOpen(AlbumId))
-                ShowAlbum();
-            log.Log($"TCG 行情刷新完成：实体卡 {cardCount} 张（含赛事标签 {trendCount} 张），宝可梦卡册估值 {BinderTotal}");
+            RefreshOpenAlbum();
+            log.Log($"TCG 行情刷新完成：实体卡 {cardCount} 张（含赛事标签 {trendCount} 张），宝可梦卡册估值 {AllBooksValue()}");
         }
     }
 

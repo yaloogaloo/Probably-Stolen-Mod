@@ -19,7 +19,7 @@ namespace DeepSpaceYGO
 
         internal static string TrendTag(Status status) => status switch
         {
-            Status.Hot => "冠军卡",
+            Status.Hot => "热门卡",
             Status.Cold => "冷门卡",
             Status.Banned => "禁卡",
             _ => null

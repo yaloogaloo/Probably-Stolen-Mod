@@ -8,6 +8,21 @@ AppDomain.CurrentDomain.AssemblyResolve += (_,e) =>
     var path = Path.Combine(managed, new AssemblyName(e.Name).Name + ".dll");
     return File.Exists(path) ? Assembly.LoadFrom(path) : null;
 };
+if(args.Contains("--per-item"))
+{
+    PerItemTests.Run();
+    return;
+}
+if(args.Contains("--kaiba-upper"))
+{
+    KaibaUpperTests.Run();
+    return;
+}
+if(args.Contains("--yugi"))
+{
+    YugiTests.Run();
+    return;
+}
 Run();
 
 static void Run()
@@ -41,7 +56,12 @@ static void Run()
     Console.WriteLine("PASS: packaged DLL enabled and disabled without a registered mod folder");
     string Read(string name) => File.ReadAllText("package/deep_space_ygo/Data/" + name + ".csv");
     var pool = new CardPool(Read("cards"), Read("slots"));
-    if(pool.ReadNames(File.ReadAllText(Path.Combine(root,"card_download_map_zh.csv")))!=531) throw new Exception("Chinese catalog");
+    if(Environment.GetCommandLineArgs().Contains("--lucky"))
+    {
+        RunLuckyNative(pool);
+        return;
+    }
+    if(pool.ReadNames(File.ReadAllText(Path.Combine(root,"card_download_map_zh.csv")))!=pool.Count) throw new Exception("Chinese catalog");
     pool.SetDecks(new DeckList{decks=ReserveDecks.Create()});
     pool.SetDecks(DeckList.Parse(File.ReadAllText(Path.Combine(root,"Data/decks.json"))));
     {
@@ -51,7 +71,7 @@ static void Run()
         string State(string[] ids,bool closed=false)=>Entry.DeckStatus(ids,pool,statusLeague,closed).text;
         if(State(Array.Empty<string>())!="卡牌：0/20 · 未缴费") throw new Exception("wall count");
         statusLeague.current.feePaid=true;
-        if(!State(new[]{"ygo_038","ygo_050","ygo_435"}).Contains("同名违规") ||
+        if(!State(new[]{"ygo_001","ygo_001","ygo_001"}).Contains("同名违规") ||
            !State(pool.Decks[0].core_cards,true).Contains("已就绪") ||
            State(pool.Decks[0].core_cards).Contains("已就绪")) throw new Exception("wall status");
         if(dll.GetType("DeepSpaceYGO.DeckCaseInput")!=null || dll.GetType("DeepSpaceYGO.DeckClicks")!=null)
@@ -106,27 +126,44 @@ static void Run()
     if(completed!=1)throw new Exception("dialogue replay");
     Console.WriteLine("PASS: three native dialogue nodes, end action once");
     var newcomer=new Visit{role=Role.Citizen};
-    const string opening="老板，有什么好卡卖吗，我预算是 274。";
-    if(newcomer.DisplayName("星际客")!="刚入坑的萌新" ||
-       greetings.FormatBuyer(274,Role.Citizen,null)!=opening ||
-       new DialogueBook().FormatBuyer(274,Role.Citizen,null)!=opening)
+    const string opening="老板，我有{budget}，你这里都有什么卡啊，拿出来看一看。";
+    const string openingRendered="老板，我有274，你这里都有什么卡啊，拿出来看一看。";
+    if(newcomer.DisplayName("星际客")!="九十九游马" ||
+       greetings.FormatBuyer(274,Role.Citizen,null)!=openingRendered ||
+       new DialogueBook().FormatBuyer(274,Role.Citizen,null)!=openingRendered)
         throw new Exception("newcomer name or greeting");
+    Console.WriteLine("YUMA_GREETING "+greetings.FormatBuyer(274,Role.Citizen,null));
     foreach(var role in new[]{Role.Citizen,Role.Fan,Role.Fighter,Role.Collector})
     {
         string line=greetings.FormatBuyer(274,role,"皮卡丘");
+        if(role==Role.Citizen)
+        {
+            if(line!=openingRendered || line.Split("274").Length!=2 || line.Contains("{"))
+                throw new Exception("citizen greeting");
+            continue;
+        }
         if(role==Role.Collector)
         {
             if(line!="我只收集银字及以上的稀有卡，如果你这里有禁卡我也愿意高价收。" ||
                line!=fallback.FormatBuyer(274,role,null) || greetings.duelist_greeting!=fallback.duelist_greeting ||
-               greetings.duelist_greeting!="我刚偷...呃，捡了几张卡，想看看吗？") throw new Exception("greetings");
+               greetings.duelist_greeting!="我刚…呃，捡了几张决斗卡，想看看吗？") throw new Exception("greetings");
             continue;
         }
         if(line.Split("274").Length!=2 || line.Contains("{") || role==Role.Fan && !line.Contains("皮卡丘"))
             throw new Exception("budget substitution "+role);
     }
     Console.WriteLine("PASS: newcomer standalone name, exact greeting, collector and seller greetings");
+    const string yugiOpening="我有{budget}，你这里都有什么卡，如果是黑魔导系列我愿意加钱。";
+    if(Visit.Title(Role.Yugi)!="武藤游戏" ||
+       greetings.FormatBuyer(274,Role.Yugi,null)!="我有274，你这里都有什么卡，如果是黑魔导系列我愿意加钱。" ||
+       new DialogueBook().FormatBuyer(274,Role.Yugi,null)!="我有274，你这里都有什么卡，如果是黑魔导系列我愿意加钱。" ||
+       greetings.buyer_yugi!=yugiOpening ||
+       greetings.buyer_citizen!=opening)
+        throw new Exception("yugi name or greeting");
+    Console.WriteLine("YUGI_GREETING "+greetings.FormatBuyer(274,Role.Yugi,null));
+    Console.WriteLine("PASS: yugi name, budget placeholder 274, yuma budget greeting");
     if(new Visit{role=Role.Fan}.DisplayName("星际客")!="卡牌情怀党" ||
-       greetings.buyer_fan!=new DialogueBook().buyer_fan || !greetings.buyer_fan.Contains("我愿意加钱") ||
+       greetings.buyer_fan!=new DialogueBook().buyer_fan || !greetings.buyer_fan.Contains("六倍价钱") ||
        greetings.buyer_fan.Contains("四成")) throw new Exception("fan dialogue");
     CheckBinder(pool);
     var entry = new Entry();
@@ -210,7 +247,7 @@ static void Run()
     var common = DirectoryMaster.Item(Market.Prefix + "ygo_003", true);
     if (Entry.Decision(picky, banned) != false || banned.unitValue != pool.Find("ygo_001").BasePrice*2)
         throw new Exception("Vanilla ban");
-    foreach (var role in new[] {Role.Citizen, Role.Fighter, Role.Fan, Role.Collector})
+    foreach (var role in new[] {Role.Citizen, Role.Fighter, Role.Fan, Role.Collector, Role.Yugi})
     {
         var visit = Visit.Create(role, pool, new Random(8));
         Entry.ConfigureBuyer(picky, visit);
@@ -253,7 +290,8 @@ static void Run()
             Console.WriteLine("531 collector checks + C/U/R regular & banned OK");
             Console.WriteLine("PASS: collector interest for 531 real prices; AR 344 accepted at budget 2000; luxury SR+ only");
         }
-        if (picky.GetBudget() != visit.budget || Entry.Decision(picky, pack) != (role!=Role.Collector) ||
+        bool exclusive = role==Role.Collector || role==Role.Yugi;
+        if (picky.GetBudget() != visit.budget || Entry.Decision(picky, pack) != !exclusive ||
             Entry.Decision(picky, common) != (role!=Role.Collector) || Entry.Decision(picky, expensive) != true ||
             Entry.Decision(picky, banned) != (role==Role.Collector) ||
             preference(banned)!=(role==Role.Collector)) throw new Exception(role.ToString());
@@ -299,8 +337,8 @@ static void Run()
             .SetPublicDisplay("零售加价").SetPreExposedValueMod(15,true);
         if(retail)item.AddItemFeature(retailFeature);
         var buyer=strength?new Visit{role=Role.Fighter}:fan;
-        var bonus=buyer.OfferPercent(catalog[item.identifier],strength?Status.Hot:Status.Normal)>100?FanBonusFeature.Attach(item,strength):null;
-        if((bonus!=null)!=match || (match && FanBonusFeature.Attach(item,strength)!=null))throw new Exception("matching or duplicate");
+        var bonus=buyer.OfferPercent(catalog[item.identifier],strength?Status.Hot:Status.Normal)>100?FanBonusFeature.Attach(item,buyer.role):null;
+        if((bonus!=null)!=match || (match && FanBonusFeature.Attach(item,buyer.role)!=null))throw new Exception("matching or duplicate");
         var rows=new List<(string,List<ItemFeature>)>();
         section.Invoke(null,new object[]{item,ItemFeature.ValueStage.Market,"市场与商人",rows});
         object[] args={0L,0L,1d,false};
@@ -340,6 +378,7 @@ static void Run()
     if(slip66.ReadTagInt(Entry.PrizeWeek)!=7 || slip66.onActivateSlotItemFunc==null) throw new Exception("notice load");
     Console.WriteLine("Prize week=7 native save roundtrip OK, new and legacy notice 2x1");
     directory.Add(Entry.BinderId,()=>entry.ConfigureBinder(new Model(Entry.BinderId){uniqueId=++serial}));
+    directory.Add(Market.LuckyCard,()=>entry.ConfigureLuckyCard(new Model(Market.LuckyCard){uniqueId=++serial}));
     var book=DirectoryMaster.Item(Entry.BinderId,true);
     var savedBook=SaveManager.EncodeNodes(book);
     savedBook[0].name=savedBook[0].shortDescription="";
@@ -347,13 +386,14 @@ static void Run()
     loadedBook.onLoaded(loadedBook);
     Entry.Active=entry;
     typeof(Entry).GetField("pool",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(entry,pool);
-    var binder=Field<Album>("album");
     league.result=null;
     long estimate=150;
     Entry.BinderEstimate.Postfix(loadedBook,true,ref estimate);
     if(estimate!=150 || loadedBook.GetBaseValue()!=150) throw new Exception("empty price");
-    binder.AddStored("ygo_001",12);
-    binder.AddStored("ygo_050",2);
+    var storedBook=BinderStorage.Read(loadedBook);
+    storedBook.Cards.AddStored("ygo_001",12);
+    storedBook.Cards.AddStored("ygo_050",2);
+    if(!storedBook.Commit()) throw new Exception("book write");
     Entry.BinderEstimate.Postfix(loadedBook,true,ref estimate);
     if(estimate!=2000294 || loadedBook.GetBaseValue()!=150) throw new Exception("loaded price");
     estimate=150;
@@ -510,13 +550,33 @@ static void Run()
     var giftFront=Grid(8,4);
     var note=DirectoryMaster.Item("tutorial_page",true);
     var album=DirectoryMaster.Item(Entry.BinderId,true);
+    var luckyGift=DirectoryMaster.Item(Market.LuckyCard,true);
     if(!Entry.PlaceGift(album,bagGrid,giftFront) || !Entry.PlaceGift(note,bagGrid,giftFront) ||
-        album.parentInventory!=giftFront || note.parentInventory!=giftFront || bagGrid.childItems.Any())
-        throw new Exception("mentor gifts must both prefer the negotiation counter");
+        !Entry.PlaceGift(luckyGift,bagGrid,giftFront) ||
+        album.parentInventory!=giftFront || note.parentInventory!=giftFront ||
+        luckyGift.parentInventory!=giftFront || bagGrid.childItems.Any())
+        throw new Exception("mentor gifts must all prefer the negotiation counter");
     if(!Entry.PlaceGift(book,bagGrid,counter) || book.parentInventory!=counter ||
        !Entry.PlaceGift(loadedBook,bagGrid,counter) || loadedBook.parentInventory!=bagGrid ||
        Entry.PlaceGift(DirectoryMaster.Item(Entry.BinderId,true),bagGrid,counter)) throw new Exception("capacity fallback");
-    Console.WriteLine("PASS: native tutorial tags round trip, manual filter and grid admission, counter first for both gifts, bag fallback, both full");
+    Console.WriteLine("PASS: native tutorial tags round trip, manual filter and grid admission, counter first for three gifts, bag fallback, both full");
+    {
+        var tool=DirectoryMaster.Item(Market.LuckyCard,true);
+        if(tool.identifier!=Market.LuckyCard || !tool.IsGameItemType(TypeHelper.TOOL) ||
+           tool.IsGameItemType(Entry.Category) || entry.ResolveCard(tool)!=null ||
+           tool.unitValue!=Entry.LuckyCardValue || tool.modifiedShape.width!=3 || tool.modifiedShape.height!=2 ||
+           Entry.IsPackItem(tool) || !Entry.PassLuckyInput(tool,true,false) ||
+           Entry.PassLuckyInput(tool,false,false) || Entry.PassLuckyInput(tool,true,true))
+            throw new Exception("lucky card tool contract");
+        var drawn=pool.Draw(new Random(7));
+        var packPage=entry.MakePackPage(drawn);
+        long sum=drawn.Sum(c=>entry.CardMarketPrice(c));
+        int max=drawn.Max(c=>CardPool.Rank(c));
+        if(packPage.Cards!=drawn || packPage.TotalValue!=sum || packPage.MaxRank!=max ||
+           packPage.Cards.Select(c=>c.DisplayRarity).SequenceEqual(drawn.Select(c=>c.DisplayRarity))==false)
+            throw new Exception("batch page must reuse the rolled cards");
+        Console.WriteLine("PASS: lucky card is TOOL not a YGO card, 3x2 shape, batch page reuses rolled cards");
+    }
     {
         var legacyStore=(EmporiumEntry)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(EmporiumEntry));
         bool HasBook()=>Entry.OwnsBinder(Entry.GiftItems(legacyStore));
@@ -639,7 +699,7 @@ static void CheckBinder(CardPool pool)
         Assert(q.x>=51 && q.x+118<=869 && q.y>=43 && q.y+165<=593 &&
             positions.All(p=>p==q || Math.Abs(p.x-q.x)>=118 || Math.Abs(p.y-q.y)>=165),"sleeves");
     var book=new Album();
-    foreach(var c in pool.Cards.Reverse())book.AddStored(c.Id);
+    foreach(var c in pool.Cards.Reverse())book.AddStored(c);
     var clone=new Album();
     clone.RestoreStored(book.SaveStored());
     var rows=clone.Snapshot(pool,pool.Cards,new Market(),new League());
@@ -650,8 +710,13 @@ static void CheckBinder(CardPool pool)
         filter.Grade=g;filter.Sort=s;filter.Descending=desc;
         var list=filter.Apply(rows,clone.Sequence);
         Assert(list.Length>0 && list.Length==rows.Count(r=>g==0 || CardPool.Rank(r.Card)==g-1),"grade filter");
-        int Key(Album.Row r)=>s==1?CardPool.Rank(r.Card):s==2?r.Price:s==3?clone.Sequence(r.Card.Id):int.Parse(r.Card.Id.Split('_')[1]);
-        Assert(list.Zip(list.Skip(1),(a,b)=>desc?Key(a)>=Key(b):Key(a)<=Key(b)).All(x=>x),"sort");
+        if(s==0)
+            Assert(list.Zip(list.Skip(1),(a,b)=>desc?string.CompareOrdinal(a.Card.Id,b.Card.Id)>=0:string.CompareOrdinal(a.Card.Id,b.Card.Id)<=0).All(x=>x),"sort");
+        else
+        {
+            int Key(Album.Row r)=>s==1?CardPool.Rank(r.Card):s==2?r.Price:clone.Sequence(r.StorageKey);
+            Assert(list.Zip(list.Skip(1),(a,b)=>desc?Key(a)>=Key(b):Key(a)<=Key(b)).All(x=>x),"sort");
+        }
     }
     foreach(var (w,h) in new[]{(2,3),(8,6),(18,25)})
     for(int y=0;y<h;y++)for(int x=0;x<w;x++)
@@ -662,8 +727,38 @@ static void CheckBinder(CardPool pool)
     }
     var gate=new PackAudio();
     Assert(gate.Pull(.06f,0) && !gate.Pull(-.2f,.05f) && !gate.Pull(0,.11f) && gate.Pull(-.01f,.12f),"audio gate");
-    Assert(Enumerable.Range(0,8).Select(PackAudio.Cue).Distinct().Count()==4,"audio groups");
+    Assert(Enumerable.Range(0,8).Select(PackAudio.Cue).Distinct().Count()==7,"audio groups");
     Console.WriteLine("PASS: 531 mapped, 18 sleeves, 72 filter/sort combinations, 504 shape transforms, audio gate");
+}
+
+static void RunLuckyNative(CardPool pool)
+{
+    var entry = new Entry();
+    typeof(Entry).GetField("pool", BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(entry, pool);
+    pool.SetDecks(new DeckList { decks = ReserveDecks.Create() });
+    var league = (League)typeof(Entry).GetField("league", BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(entry)!;
+    league.seed = 7;
+    league.Sync(7, true, pool);
+    var directory = new ModItemDirectory();
+    typeof(Directory<GameItem>).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .Invoke(directory, null);
+    int serial = 9000;
+    directory.Add(Market.LuckyCard, () => entry.ConfigureLuckyCard(new Model(Market.LuckyCard) { uniqueId = ++serial }));
+    var tool = DirectoryMaster.Item(Market.LuckyCard, true);
+    if (tool.identifier != Market.LuckyCard || !tool.IsGameItemType(TypeHelper.TOOL) ||
+        tool.IsGameItemType(Entry.Category) || entry.ResolveCard(tool) != null ||
+        tool.unitValue != Entry.LuckyCardValue || tool.modifiedShape.width != 3 || tool.modifiedShape.height != 2 ||
+        Entry.IsPackItem(tool) || !Entry.PassLuckyInput(tool, true, false) ||
+        Entry.PassLuckyInput(tool, false, false) || Entry.PassLuckyInput(tool, true, true))
+        throw new Exception("lucky card tool contract");
+    var drawn = pool.Draw(new Random(7));
+    var packPage = entry.MakePackPage(drawn);
+    long sum = drawn.Sum(c => entry.CardMarketPrice(c));
+    int max = drawn.Max(c => CardPool.Rank(c));
+    if (packPage.Cards != drawn || packPage.TotalValue != sum || packPage.MaxRank != max ||
+        !packPage.Cards.Select(c => c.DisplayRarity).SequenceEqual(drawn.Select(c => c.DisplayRarity)))
+        throw new Exception("batch page must reuse the rolled cards");
+    Console.WriteLine("PASS: lucky card is TOOL not a YGO card, 3x2 shape, batch page reuses rolled cards");
 }
 
 // Omit Unity rendering and supply IDs because the store scene is absent.
@@ -675,6 +770,11 @@ sealed class Model(string id) : GameItem(id, null)
 
 
 sealed class TestGrid() : GameGridInventory(2,3)
+{
+    public override void Validate() {}
+}
+
+sealed class TestSlot() : GameSlotInventory()
 {
     public override void Validate() {}
 }

@@ -21,6 +21,9 @@ namespace DeepSpaceYGO
             inv == store.hiddenElement || inv == store.responseInventory ||
             inv == store.responseInventoryClosable;
 
+        internal static bool IsPackItem(GameItem item) =>
+            item != null && item.identifier == Market.Pack;
+
         internal static bool EligibleAt(GameItem item, GameInventory bag, GameInventory counter) =>
             item?.identifier == Market.Pack && item.unitCount == 1 && item.parentInventory != null &&
             (item.parentInventory == bag || item.parentInventory == counter) &&
@@ -69,26 +72,50 @@ namespace DeepSpaceYGO
             Panel("YGO 提示").AddLabel(message).AddButton("关闭", Close).Show();
         }
 
-        internal bool PlaceCardToBagOrCounter(Card card)
+        internal bool PlaceCardToBagOrCounter(Card card) => PlaceSettledCard(card)?.parentInventory != null;
+
+        internal GameItem PlaceSettledCard(Card card)
         {
-            if (card == null || EmporiumEntry.Instance == null) return false;
-            var bag = EmporiumEntry.Instance.invElement;
-            var counter = EmporiumEntry.Instance.frontInvinvElement;
-            var staged = new List<GameItem>(1);
+            if (card == null) return null;
+            var store = EmporiumEntry.Instance;
+            if (store == null) return null;
             string key = Market.Prefix + card.Id;
-            if (PlaceOwned(key, false, staged, card) && staged.Count == 1 && staged[0] != null &&
-                (staged[0].parentInventory == bag || staged[0].parentInventory == counter))
-                return true;
-            foreach (var it in staged) it?.Destroy();
-            staged.Clear();
-            if (PlaceOwned(key, true, staged, card) && staged.Count == 1 && staged[0] != null &&
-                (staged[0].parentInventory == bag || staged[0].parentInventory == counter))
-                return true;
-            foreach (var it in staged) it?.Destroy();
-            return false;
+            var item = ModHelper.SpawnItem(key);
+            if (item == null) return null;
+            if (item.identifier != key)
+            {
+                item.Destroy();
+                return null;
+            }
+            Configure(item, card);
+            ModHelper.SetItemOwnerShip(item, true);
+            foreach (var target in new GameInventory[] {
+                store.frontInvinvElement, store.stashHolderElement, store.invElement,
+                store.backInvinvElement, store.backInvinvElementCounter, store.showcaseElement
+            })
+            {
+                if (target == null || target.IsInsertLocked() || !GeneralHelper.MayPlayerInsertInto(target)) continue;
+                GraphUtils.TryAcceptAll(target, item);
+                if (item.parentInventory != null) return item;
+            }
+            ModHelper.MoveItemToFrontCounter(item);
+            if (item.parentInventory != null) return item;
+            ModHelper.MoveItemToInventory(item);
+            if (item.parentInventory != null) return item;
+            // Vanilla player overflow: back counter, then bag, then showcase.
+            store.TryAddToPlayerInv(item);
+            return item;
         }
 
-        private Card[] DrawOpening() => pool.DrawWithLuck(random,HealthData.GetLuck(),market,league);
+        private Card[] DrawOpening() =>
+            PrintIssue.AssignPack(pool.DrawWithLuck(random,HealthData.GetLuck(),market,league), random);
+
+        private Card[] DrawLuckyOpening()
+        {
+            float mult = LoadLuckyReward().ActiveMult;
+            return PrintIssue.AssignPack(
+                pool.DrawWithLuck(random, HealthData.GetLuck(), market, league, mult), random, mult);
+        }
 
         private Batch Deliver(GameItem selected, int limit)
         {

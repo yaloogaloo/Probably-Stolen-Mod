@@ -1,0 +1,779 @@
+{
+  "effects": [
+    {
+      "id": "__default_pokemon_attack",
+      "trigger": "on_attack",
+      "actions": [
+        {
+          "op": "damage",
+          "target": "foe_active",
+          "amount": "attack"
+        }
+      ]
+    },
+    {
+      "id": "__default_item",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_supporter",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_stadium",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "__default_energy",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_044",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_159",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_160",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_161",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_162",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_163",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_164",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_253",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_254",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_255",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "id": "dstcg_256",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "id": "dstcg_257",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 10,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_258",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 10,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_259",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "switch_self"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_260",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "switch_self"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_261",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "id": "dstcg_262",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "id": "dstcg_263",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 20,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_264",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 20,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_265",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_266",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_267",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_268",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_269",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_270",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_271",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_272",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_273",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_274",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_358",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_359",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_360",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_367",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_368",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_370",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "switch_self"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_371",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_402",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_403",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 30
+        }
+      ]
+    },
+    {
+      "id": "dstcg_404",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_405",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "id": "dstcg_406",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_407",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 40,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_408",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_409",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_410",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_411",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_412",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_413",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_414",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 40,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_415",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_416",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_417",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "evo"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_418",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_419",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_432",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 20,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_433",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_438",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_439",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_448",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_449",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_450",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "search",
+          "category": "pokemon",
+          "stage": "basic"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_451",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "dstcg_481",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "gust_switch"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_483",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "heal",
+          "amount": 30,
+          "target": "self_heal"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_484",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "mod_damage",
+          "amount": 10
+        }
+      ]
+    },
+    {
+      "id": "dstcg_489",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_490",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "dstcg_498",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "dstcg_499",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "add_energy",
+          "count": 1,
+          "target": "self_best"
+        }
+      ]
+    },
+    {
+      "id": "dstcg_500",
+      "trigger": "on_play",
+      "actions": [
+        {
+          "op": "draw",
+          "count": 3
+        }
+      ]
+    }
+  ]
+}

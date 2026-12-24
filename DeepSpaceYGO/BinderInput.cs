@@ -14,7 +14,9 @@ namespace DeepSpaceYGO
                !CustomUIManager.Instance.IsOpen(AlbumId)) return false;
             var canvas=rect.GetComponentInParent<Canvas>()?.rootCanvas;
             var cam=canvas!=null && canvas.renderMode!=RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-            return RectTransformUtility.RectangleContainsScreenPoint(rect,point,cam);
+            if(RectTransformUtility.RectangleContainsScreenPoint(rect,point,cam)) return true;
+            return bookmarkRailRect!=null && bookmarkRailRect.gameObject.activeInHierarchy &&
+                RectTransformUtility.RectangleContainsScreenPoint(bookmarkRailRect,point,cam);
         }
 
         // RenderHandler walks every RaycastAll hit, skipping ordinary uGUI graphics.
@@ -33,11 +35,81 @@ namespace DeepSpaceYGO
             }
         }
 
+        private bool BlockingNativePointerDrag() =>
+            OpeningPointerLocked ||
+            zoomOverlay != null ||
+            BinderCardDragHandler.DragSource != null ||
+            PointerOnBinder(Input.mousePosition);
+
+        // ActivateSlotItem is reached from these press handlers, not from TearShow.
+        // Lucky-card batch leaves the tool equipped, so ItemSelectHandler stays in the same click.
+        [HarmonyPatch(typeof(ItemDefaultActivateHandler), "OnEventPress")]
+        private static class OpeningActivateGuard
+        {
+            private static bool Prefix()
+            {
+                if (Active == null || !Active.OpeningPointerLocked) return true;
+                Active.LogOpeningInput("block-activate", "Mouse0");
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(ItemSelectHandler), "OnEventPress")]
+        private static class OpeningSelectGuard
+        {
+            private static bool Prefix(ItemSelectHandler __instance, ISet<KeyCode> keysPressed)
+            {
+                bool locked = Active != null && Active.OpeningPointerLocked;
+                bool secondary = __instance != null && keysPressed != null && keysPressed.Contains(__instance.secondaryKey);
+                bool allow = Entry.AllowOpeningSelectPress(locked, secondary);
+                if (locked) Active.LogOpeningInput(allow ? "allow-unequip" : "block-select", secondary ? "Mouse1" : "Mouse0");
+                return allow;
+            }
+        }
+
+        // Single-click activate can land on Mouse0 release, after the result tray has already closed.
+        [HarmonyPatch(typeof(ItemMouseDoubleClickHandler), "OnEventPress")]
+        private static class OpeningDoubleClickPressGuard
+        {
+            private static bool Prefix()
+            {
+                if (Active == null || !Active.OpeningPointerLocked) return true;
+                Active.LogOpeningInput("block-dbl-press", "Mouse0");
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(ItemMouseDoubleClickHandler), "OnEventRelease")]
+        private static class OpeningDoubleClickReleaseGuard
+        {
+            private static bool Prefix()
+            {
+                if (Active == null || !Active.OpeningPointerLocked) return true;
+                Active.LogOpeningInput("block-dbl-release", "Mouse0");
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(ItemMouseDragHandler), "EndDrag")]
+        private static class BinderDragOpenGuard
+        {
+            private static void Postfix()
+            {
+                if (Active != null) Active.binderDragFrame = UnityEngine.Time.frameCount;
+            }
+        }
+
         [HarmonyPatch(typeof(ItemMouseDragHandler),"OnEventPress")]
         private static class BinderPickupGuard
         {
-            private static bool Prefix(bool ___isDragging) => ___isDragging || Active?.activeAlbumUI==null ||
-                (BinderCardDragHandler.DragSource==null && !Active.PointerOnBinder(Input.mousePosition));
+            private static bool Prefix(bool ___isDragging) => ___isDragging || Active==null ||
+                !Active.BlockingNativePointerDrag();
+        }
+
+        [HarmonyPatch(typeof(ItemMultiSelectHandler),"OnEventPress")]
+        private static class OverlayMultiSelectGuard
+        {
+            private static bool Prefix() => Active==null || !Active.BlockingNativePointerDrag();
         }
 
         // Click / drag brings CustomUI forward; bump the store focus stamp so ESC closes album first.
@@ -48,6 +120,7 @@ namespace DeepSpaceYGO
             {
                 if(Active==null || Active.activeAlbumUI?.Window!=__instance) return;
                 Active.TouchAlbumFocus();
+                Active.RaiseZoomAboveAlbum();
             }
         }
 

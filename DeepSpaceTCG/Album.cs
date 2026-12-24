@@ -61,6 +61,7 @@ namespace DeepSpaceTCG
         public string Save() => string.Join("\n", Known.OrderBy(x => x, StringComparer.Ordinal));
 
         readonly List<string> order=new List<string>();
+        internal IEnumerable<string> StoredIds => order;
         public int Sequence(string key)=>order.IndexOf(key);
         public void RestoreStored(string data)
         {
@@ -90,7 +91,7 @@ namespace DeepSpaceTCG
             if (string.IsNullOrEmpty(cardId) || delta <= 0) return 0;
             Known.Add(cardId);
             Stored.TryGetValue(cardId, out int cur);
-            int next = cur + delta;
+            int next = checked(cur + delta);
             if(cur==0) order.Add(cardId);
             held=null;
             Stored[cardId] = next;
@@ -120,21 +121,29 @@ namespace DeepSpaceTCG
 
         void EnsurePrices(CardPool pool, Market market, League league)
         {
-            if(held!=null && pricedWeek==league.result && pricedMarket==market && pricedPool==pool) return;
+            if(held!=null && pricedWeek==league?.result && pricedMarket==market && pricedPool==pool)
+            {
+                bool recovered=false;
+                foreach(var row in held)
+                    if(row.Unresolved && pool?.Find(row.StorageKey)!=null) { recovered=true; break; }
+                if(!recovered) return;
+            }
             var rows=new List<Row>(Stored.Count);
             long sum=0;
             foreach(var id in order)
             {
-                var card=pool.Find(id);
-                if(card==null) continue;
-                var status=league.StatusOf(card,pool);
-                int factor=market.Premium(status);
-                var row=new Row(card,Stored[id],true,status,factor,market.Price(card,factor));
+                var card=pool?.Find(id);
+                bool unresolved=card==null;
+                if(unresolved) card=Placeholder(id);
+                var status=unresolved || league==null ? Status.Normal : league.StatusOf(card,pool);
+                int factor=unresolved || market==null ? 10000 : market.Premium(status);
+                int price=unresolved || market==null ? 0 : market.Price(card,factor);
+                var row=new Row(card,Stored[id],true,status,factor,price,id,unresolved,unresolved?ResolveFailure(id):null);
                 rows.Add(row);
-                sum+=Math.Min(row.Value,long.MaxValue-EmptyValue-sum);
+                if(!unresolved) sum+=Math.Min(row.Value,long.MaxValue-EmptyValue-sum);
             }
             cachedTotal=sum;
-            pricedWeek=league.result;
+            pricedWeek=league?.result;
             pricedMarket=market;
             pricedPool=pool;
             held=rows.ToArray();
@@ -159,13 +168,21 @@ namespace DeepSpaceTCG
                 if(kw.Length>0)
                 {
                     kw=kw.Replace('’', (char)39);
-                    rows=Array.FindAll(rows, r => MatchesSearch(r.Card, kw));
+                    rows=Array.FindAll(rows, r => MatchesSearch(r, kw));
                 }
             }
             return rows;
         }
-        static bool MatchesSearch(Card card, string query)
+        public static Card Placeholder(string id) => Card.CreateUnresolved(id, ResolveFailure(id));
+
+        static string ResolveFailure(string id) => L.Ui("Album.unknown") + " · " + (id ?? "?");
+
+        static bool MatchesSearch(Row row, string query)
         {
+            if (row == null) return false;
+            if (row.StorageKey != null && row.StorageKey.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            var card = row.Card;
+            if (card == null) return false;
             if (card.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
                 card.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             string display = card.DisplayName;
@@ -218,14 +235,22 @@ namespace DeepSpaceTCG
         internal sealed class Row
         {
             public readonly Card Card;
+            public readonly string StorageKey;
             public readonly int Count, Factor, Price;
             public readonly Status Status;
             public readonly bool Known;
-            public string TooltipText() => CardTooltip.BuildRichText(Card, Status, Price);
-            public long Value => (long)Count * Price;
-            public Row(Card card, int count, bool known, Status status, int factor, int price)
+            public readonly bool Unresolved;
+            public readonly string FailureReason;
+            public string TooltipText() => Unresolved
+                ? (FailureReason ?? L.Ui("Album.unknown")) + "\n" + L.F("Album.unknownRecord", StorageKey, Count)
+                : CardTooltip.BuildRichText(Card, Status, Price);
+            public long Value => Unresolved ? 0 : (long)Count * Price;
+            public Row(Card card, int count, bool known, Status status, int factor, int price,
+                string storageKey = null, bool unresolved = false, string failureReason = null)
             {
-                Card = card; Count = count; Known = known; Status = status; Factor = factor; Price = price;
+                Card = card; StorageKey = storageKey ?? card?.Id; Count = count; Known = known; Status = status; Factor = factor; Price = price;
+                Unresolved = unresolved || (card != null && card.Unresolved);
+                FailureReason = failureReason;
             }
         }
 
@@ -254,11 +279,11 @@ namespace DeepSpaceTCG
                     (Ownership == 0 || (Ownership == 1 ? r.Count > 0 : r.Count == 0)) &&
                     (Trend == 0 || (int)r.Status == Trend));
                 if (Sort == 0)
-                    return (Descending ? rows.OrderByDescending(r => r.Card.Id, StringComparer.Ordinal)
-                        : rows.OrderBy(r => r.Card.Id, StringComparer.Ordinal)).ToArray();
-                int Key(Row r) => Sort == 1 ? CardPool.Rank(r.Card) : Sort == 2 ? r.Price : sequence?.Invoke(r.Card.Id) ?? 0;
+                    return (Descending ? rows.OrderByDescending(r => r.StorageKey ?? r.Card.Id, StringComparer.Ordinal)
+                        : rows.OrderBy(r => r.StorageKey ?? r.Card.Id, StringComparer.Ordinal)).ToArray();
+                int Key(Row r) => Sort == 1 ? CardPool.Rank(r.Card) : Sort == 2 ? r.Price : sequence?.Invoke(r.StorageKey ?? r.Card.Id) ?? 0;
                 return (Descending ? rows.OrderByDescending(Key) : rows.OrderBy(Key))
-                    .ThenBy(r => r.Card.Id, StringComparer.Ordinal).ToArray();
+                    .ThenBy(r => r.StorageKey ?? r.Card.Id, StringComparer.Ordinal).ToArray();
             }
         }
     }

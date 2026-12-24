@@ -17,8 +17,12 @@
     <Compile Include="../CardImages.cs" />
     <Compile Include="../Acceptance.cs" />
     <Compile Include="../Album.cs" />
+    <Compile Include="../AlbumDisplay.cs" />
     <Compile Include="../Economy.cs" />
     <Compile Include="../League.cs" />
+    <Compile Include="../BattleCatalog.cs" />
+    <Compile Include="../EffectCatalog.cs" />
+    <Compile Include="../EffectVM.cs" />
     <Compile Include="../BattleSimulator.cs" />
     <Compile Include="../Market.cs" />
     <Compile Include="../Delivery.cs" />

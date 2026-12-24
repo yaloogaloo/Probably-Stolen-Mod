@@ -14,6 +14,42 @@ namespace DeepSpaceYGO
     {
         internal readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal);
         internal readonly Dictionary<string, int> Stored = new Dictionary<string, int>(StringComparer.Ordinal);
+        internal readonly HashSet<string> Locked = new HashSet<string>(StringComparer.Ordinal);
+
+        public bool IsLocked(string cardId) => !string.IsNullOrEmpty(cardId) && Locked.Contains(cardId);
+
+        public bool ToggleLock(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return false;
+            if (!Locked.Add(cardId))
+            {
+                Locked.Remove(cardId);
+                return false;
+            }
+            return true;
+        }
+
+        public void RestoreLocked(string data)
+        {
+            Locked.Clear();
+            if (!string.IsNullOrEmpty(data))
+                Locked.UnionWith(data.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        public string SaveLocked() => string.Join("\n", Locked.OrderBy(x => x, StringComparer.Ordinal));
+
+        public int TakeStored(string cardId, int count)
+        {
+            if (string.IsNullOrEmpty(cardId) || count <= 0 || !Stored.TryGetValue(cardId, out int cur) || cur <= 0)
+                return 0;
+            int taken = Math.Min(cur, count);
+            held = null;
+            if (cur == taken) { Stored.Remove(cardId); order.Remove(cardId); }
+            else Stored[cardId] = cur - taken;
+            return taken;
+        }
+
+        public IEnumerable<string> StoredIds => order;
 
         public void Restore(string data)
         {
@@ -25,10 +61,18 @@ namespace DeepSpaceYGO
         public string Save() => string.Join("\n", Known.OrderBy(x => x, StringComparer.Ordinal));
 
         public static string PrintKey(string cardId, int rank) =>
-            rank >= 0 ? $"{cardId}@{rank}" : cardId;
+            PrintKey(cardId, rank, PrintKind.Standard);
+
+        public static string PrintKey(string cardId, int rank, PrintKind print)
+        {
+            if (rank < 0) return cardId;
+            string key = $"{cardId}@{rank}";
+            string code = PrintIssue.Code(print);
+            return string.IsNullOrEmpty(code) ? key : key + "@" + code;
+        }
 
         public static string PrintKey(Card card) =>
-            card == null ? "" : PrintKey(card.Id, CardPool.Rank(card));
+            card == null ? "" : PrintKey(card.Id, CardPool.Rank(card), card.Print);
 
         public static string BaseId(string key)
         {
@@ -46,11 +90,46 @@ namespace DeepSpaceYGO
                 string cid = key.Substring(0, at);
                 var baseCard = pool.Find(cid);
                 if (baseCard == null) return null;
-                if (int.TryParse(key.Substring(at + 1), out int rank) && baseCard.AllowsRank(rank))
-                    return baseCard.AsPrinted(rank);
+                string rest = key.Substring(at + 1);
+                int split = rest.IndexOf('@');
+                string rankText = split < 0 ? rest : rest.Substring(0, split);
+                var print = split < 0 ? PrintKind.Standard : PrintIssue.Parse(rest.Substring(split + 1));
+                if (int.TryParse(rankText, out int rank) && baseCard.AllowsRank(rank))
+                    return baseCard.AsPrinted(rank).WithPrint(print);
                 return baseCard;
             }
             return pool.Find(key);
+        }
+
+        public static void ParseStorageKey(string key, out string cardId, out int rank, out PrintKind print)
+        {
+            cardId = key ?? "";
+            rank = -1;
+            print = PrintKind.Standard;
+            if (string.IsNullOrEmpty(key)) return;
+            int at = key.IndexOf('@');
+            if (at <= 0) return;
+            cardId = key.Substring(0, at);
+            string rest = key.Substring(at + 1);
+            int split = rest.IndexOf('@');
+            string rankText = split < 0 ? rest : rest.Substring(0, split);
+            if (!int.TryParse(rankText, out rank)) rank = -1;
+            if (split >= 0) print = PrintIssue.Parse(rest.Substring(split + 1));
+        }
+
+        public static string ResolveFailure(CardPool pool, string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "库存键为空";
+            if (pool == null) return "卡池未加载";
+            ParseStorageKey(key, out string cardId, out _, out _);
+            if (pool.Find(cardId) == null) return "卡池中不存在 Card ID " + cardId;
+            return "无法解析库存键 " + key;
+        }
+
+        public static Card Placeholder(CardPool pool, string key)
+        {
+            ParseStorageKey(key, out string cardId, out int rank, out var print);
+            return Card.CreateUnresolved(cardId, rank, print, ResolveFailure(pool, key)).MarkUnresolved();
         }
 
         readonly List<string> order=new List<string>();
@@ -103,7 +182,7 @@ namespace DeepSpaceYGO
         }
 
         bool MatchesLegacyKey(Card card) =>
-            card != null && Stored.ContainsKey(card.Id) &&
+            card != null && card.Print == PrintKind.Standard && Stored.ContainsKey(card.Id) &&
             (pricedPool == null || CardPool.Rank(pricedPool.Find(card.Id)) == CardPool.Rank(card));
 
         public bool TakeOneStored(Card card)
@@ -132,23 +211,31 @@ namespace DeepSpaceYGO
         Week pricedWeek;
         Market pricedMarket;
         CardPool pricedPool;
-        readonly Dictionary<(int,int,int,int,int,bool),Row[]> views =
-            new Dictionary<(int,int,int,int,int,bool),Row[]>();
+        readonly Dictionary<(int,int,int,int,int,int,bool),Row[]> views =
+            new Dictionary<(int,int,int,int,int,int,bool),Row[]>();
 
         void EnsurePrices(CardPool pool, Market market, League league)
         {
-            if(held!=null && pricedWeek==league.result && pricedMarket==market && pricedPool==pool) return;
+            if(held!=null && pricedWeek==league.result && pricedMarket==market && pricedPool==pool)
+            {
+                bool recovered=false;
+                foreach(var row in held)
+                    if(row.Unresolved && ResolveKey(pool,row.StorageKey)!=null) { recovered=true; break; }
+                if(!recovered) return;
+            }
             var rows=new List<Row>(Stored.Count);
             long sum=0;
             foreach(var id in order)
             {
                 var card=ResolveKey(pool,id);
-                if(card==null) continue;
-                var status=league.StatusOf(card,pool);
-                int factor=market.Premium(status);
-                var row=new Row(card,Stored[id],true,status,factor,market.Price(card,factor),id);
+                bool unresolved=card==null;
+                if(unresolved) card=Placeholder(pool,id);
+                var status=unresolved ? Status.Normal : league.StatusOf(card,pool);
+                int factor=unresolved ? 10000 : market.Premium(status);
+                int price=unresolved ? 0 : market.Price(card,factor);
+                var row=new Row(card,Stored[id],true,status,factor,price,id,unresolved,unresolved?ResolveFailure(pool,id):null);
                 rows.Add(row);
-                sum+=Math.Min(row.Value,long.MaxValue-EmptyValue-sum);
+                if(!unresolved) sum+=Math.Min(row.Value,long.MaxValue-EmptyValue-sum);
             }
             cachedTotal=sum;
             pricedWeek=league.result;
@@ -167,12 +254,20 @@ namespace DeepSpaceYGO
         public Row[] View(CardPool pool, Market market, League league, Filter filter)
         {
             EnsurePrices(pool,market,league);
-            var key=(filter.Grade,filter.Type,filter.Ownership,filter.Trend,filter.Sort,filter.Descending);
+            var key=(filter.Grade,filter.Type,filter.Ownership,filter.Trend,filter.Sort,filter.Archetype,filter.Descending);
             if(!views.TryGetValue(key,out var rows))
                 views[key]=rows=filter.Apply(held,Sequence);
             string query=(filter.Search??"").Trim();
             if(query.Length==0) return rows;
-            return rows.Where(r=>r.Card.Name!=null && r.Card.Name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+            return rows.Where(r=>MatchesSearch(r,query)).ToArray();
+        }
+
+        static bool MatchesSearch(Row row, string query)
+        {
+            if(row==null) return false;
+            if(row.Card?.Name!=null && row.Card.Name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0) return true;
+            if(row.StorageKey!=null && row.StorageKey.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0) return true;
+            return row.Card?.Id!=null && row.Card.Id.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0;
         }
         public static string ValueLabel(long total) =>
             "总价值："+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
@@ -215,19 +310,27 @@ namespace DeepSpaceYGO
             public readonly int Count, Factor, Price;
             public readonly Status Status;
             public readonly bool Known;
-            public string TooltipText() => CardTooltip.BuildRichText(Card, Status, Price);
-            public long Value => (long)Count * Price;
-            public Row(Card card, int count, bool known, Status status, int factor, int price, string storageKey = null)
+            public readonly bool Unresolved;
+            public readonly string FailureReason;
+            public string TooltipText() => Unresolved
+                ? (FailureReason ?? "无法解析") + "\n原始记录：" + StorageKey + " ×" + Count
+                : CardTooltip.BuildRichText(Card, Status, Price);
+            public long Value => Unresolved ? 0 : (long)Count * Price;
+            public Row(Card card, int count, bool known, Status status, int factor, int price, string storageKey = null,
+                bool unresolved = false, string failureReason = null)
             {
                 Card = card; StorageKey = storageKey ?? PrintKey(card); Count = count; Known = known; Status = status; Factor = factor; Price = price;
+                Unresolved = unresolved || (card != null && card.Unresolved);
+                FailureReason = failureReason;
             }
         }
 
         internal sealed class Filter
         {
-            public int Grade, Type=0, Ownership=0, Trend=0, Sort, Page;
+            public int Grade, Type=0, Ownership=0, Trend=0, Sort, Page, Archetype;
             public bool Descending;
             public string Search = "";
+            public ArchetypeCatalog Archetypes;
             public const int PageSize = 18;
             public static readonly string[] Types = { "全部", "通常", "效果", "仪式", "融合", "同调", "超量", "灵摆", "连接", "魔法", "陷阱" };
 
@@ -236,6 +339,7 @@ namespace DeepSpaceYGO
                 var rows = source.Where(r =>
                     (Grade == 0 || CardPool.Rank(r.Card) == Grade - 1) &&
                     (Type == 0 || string.Equals(r.Card.Category, Types[Type], StringComparison.Ordinal)) &&
+                    (Archetype == 0 || (Archetypes != null && Archetypes.Contains(r.Card.Id, Archetype))) &&
                     (Ownership == 0 || (Ownership == 1 ? r.Count > 0 : r.Count == 0)) &&
                     (Trend == 0 || (int)r.Status == Trend));
                 if (Sort == 0)
