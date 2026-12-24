@@ -781,8 +781,8 @@ namespace DeepSpaceTCG
             RawImage aura = null;
             if (rank >= 2)
             {
-                float padX = rank == 7 ? 0.06f : 0.18f;
-                float padY = rank == 7 ? 0.05f : 0.14f;
+                float padX = 0.18f;
+                float padY = 0.14f;
                 aura = Node(p, -targetW * padX, -targetH * padY, targetW * (1f + 2f * padX), targetH * (1f + 2f * padY)).gameObject.AddComponent<RawImage>();
                 aura.texture = art.Glow();
                 aura.raycastTarget = false;
@@ -879,11 +879,10 @@ namespace DeepSpaceTCG
                 }
             }
             // Overlapping radial light lobes behind the card leave the text untouched.
-            // UR uses a tight, restrained etched-gold rim instead of a heavy outer fog.
             halo=new RawImage[18];
-            float lobeW = Rank == 7 ? CardWidth * .20f : CardWidth * .53f;
-            float lobeH = Rank == 7 ? CardHeight * .14f : CardHeight * .35f;
-            float lobeR = Rank == 7 ? .50f : .55f;
+            float lobeW = CardWidth * .53f;
+            float lobeH = CardHeight * .35f;
+            float lobeR = .55f;
             for(int i=0;i<halo.Length;i++)
             {
                 float a=i*2*Mathf.PI/halo.Length;
@@ -901,7 +900,7 @@ namespace DeepSpaceTCG
             {
                 float phase=i/(float)halo.Length;
                 var c=Rank==6?Color.HSVToRGB(Mathf.Repeat(phase+age*.17f,1),.85f,1):hue;
-                c.a=(Rank==2?.10f:Rank==7?.085f:.20f)*(.4f+.6f*breath);
+                c.a=(Rank==2?.10f:.20f)*(.4f+.6f*breath);
                 halo[i].color=c;
             }
             float scale=CardHeight/760;
@@ -947,7 +946,6 @@ namespace DeepSpaceTCG
                     if(i%3==0) {w*=.3f+flick;h*=1.65f;}
                     else w=h=scale*(3+i%5);
                     if(i%4==0) { x=t; y=(i%8==0?.01f:.99f)+.05f*Mathf.Sin(seed+age); }
-                    alpha*=.55f;
                 }
                 c.a=alpha;
                 var pt=sparks[i];
@@ -973,9 +971,7 @@ namespace DeepSpaceTCG
             if (Aura != null)
             {
                 var a = c;
-                a.a = Rank == 7
-                    ? 0.07f + 0.04f * Mathf.Sin(4f * age)
-                    : 0.22f + 0.12f * Mathf.Sin(4f * age);
+                a.a = 0.22f + 0.12f * Mathf.Sin(4f * age);
                 Aura.color = a;
             }
 

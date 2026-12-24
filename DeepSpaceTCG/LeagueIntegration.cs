@@ -187,6 +187,8 @@ namespace DeepSpaceTCG
                 Active.TickBooks();
                 Active.TickPresentation();
                 Active.TickTournament();
+                Active.TickBattlerReveal();
+                Active.TickCommittee();
                 Active.RetryNotice();
                 if (Active.pendingBinder) Active.TryGiveBinder();
                 if (Active.playing!=null || KeyBindHelper.SuppressHotkeys) return;

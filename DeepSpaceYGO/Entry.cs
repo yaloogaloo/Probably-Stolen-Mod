@@ -46,7 +46,11 @@ namespace DeepSpaceYGO
 
         private void AssetsLoaded(LoadedMod mod)
         {
-            if (mod.Manifest.ID == id && EnsureReady()) RefreshCovers(mod);
+            if (mod.Manifest.ID == id && EnsureReady())
+            {
+                RefreshCovers(mod);
+                PreheatFoil();
+            }
         }
 
         private bool EnsureReady()
@@ -238,6 +242,16 @@ namespace DeepSpaceYGO
             return baseCard;
         }
 
+        private bool foilPreheatLogged;
+
+        private void PreheatFoil()
+        {
+            bool ready = YgoFoilFx.TryGetFoilShader(out _, out _);
+            if (foilPreheatLogged) return;
+            foilPreheatLogged = true;
+            log.Log(ready ? "YGO foil shader preheated" : "YGO foil shader preheat missed");
+        }
+
         internal GameItem Configure(GameItem item, Card card)
         {
             item.SetStack(1);
@@ -258,6 +272,8 @@ namespace DeepSpaceYGO
                 int rank = CardPool.Rank(card);
                 if (rank >= 0) item.ModifyTag(RankTag, state => state.Enable().SetInt(rank), false);
                 item.ModifyTag(PrintTag, state => state.Enable().SetInt((int)card.Print), false);
+                try { item.SetSprite(id, EnsureCardItemSprite(card)); }
+                catch (Exception) { }
                 string cat = string.IsNullOrEmpty(card.Category) ? "效果" : card.Category;
                 CommonTooltipHelper.AddUniqueTypeTooltip(item, $"{card.DisplayRarity} · {cat}");
                 item.mayActivateSlotItemFunc = (c, inv, slot) => enabled && !OpeningPointerLocked;

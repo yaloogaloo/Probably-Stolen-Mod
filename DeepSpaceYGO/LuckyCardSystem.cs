@@ -125,6 +125,10 @@ namespace DeepSpaceYGO
         internal void QuickOpenPacks(IList<GameItem> packs)
         {
             if (!enabled || busy || playing != null || packs == null || packs.Count == 0) return;
+            var destination = OpeningBook();
+            BinderStorage receipt = null;
+            var depositedCards = new List<Card>();
+            bool full = false;
             busy = true;
             var pages = new List<PackPage>(packs.Count);
             try
@@ -139,7 +143,15 @@ namespace DeepSpaceYGO
                     var drawn = DrawLuckyOpening();
                     if (drawn == null || drawn.Length == 0) continue;
                     if (!CanDeliverOpening(drawn)) break;
-                    if (!Consume(pack)) continue;
+                    var packDest = destination;
+                    if (!DeliverOpening(pack, drawn, ref packDest)) { full = true; break; }
+                    if (packDest != null)
+                    {
+                        destination = packDest;
+                        receipt = packDest;
+                        depositedCards.AddRange(drawn);
+                    }
+                    else destination = null;
                     if (usedReward) reward.ConsumeAfterDraw();
                     reward.AfterSuccessfulLuckyPack();
                     SaveLuckyReward(reward);
@@ -148,14 +160,20 @@ namespace DeepSpaceYGO
             }
             finally { busy = false; }
 
-            if (pages.Count == 0) return;
+            if (pages.Count == 0)
+            {
+                if (full) Report("空间不足或放置失败，未消耗卡包。");
+                return;
+            }
+            OpeningDelivered(pages.SelectMany(p => p.Cards));
             pages.Sort((a, b) =>
             {
                 int cmp = b.MaxRank.CompareTo(a.MaxRank);
                 return cmp != 0 ? cmp : b.TotalValue.CompareTo(a.TotalValue);
             });
             playing?.Dispose();
-            var show = new TearShow(this, null, null, null, pages);
+            var show = new TearShow(this, null, null, null, pages, receipt,
+                depositedCards.Count > 0 ? depositedCards : null);
             if (show.Closed) return;
             playing = show;
             show.Show();

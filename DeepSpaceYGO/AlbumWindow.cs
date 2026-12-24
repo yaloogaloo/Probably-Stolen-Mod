@@ -81,9 +81,69 @@ namespace DeepSpaceYGO
 
         internal static bool HarvestOpening(bool harvested) => harvested;
 
+        // Deliver before the pack leaves inventory. Closing to the bag only moves
+        // already delivered cards and never generates a second reward.
+        internal static bool DeliverPack(
+            Card[] draw,
+            ref BinderStorage destination,
+            Func<bool> canConsume,
+            Func<Card, List<GameItem>, bool> placePhysical,
+            Func<bool> consume,
+            Action<GameItem> destroy)
+        {
+            if (draw == null || draw.Length == 0 || (canConsume != null && !canConsume())) return false;
+            if (destination != null)
+            {
+                if (DepositPack(destination, draw, consume)) return true;
+                destination = null;
+                if (canConsume != null && !canConsume()) return false;
+            }
+            return Delivery.TryPack(draw, placePhysical, consume, destroy);
+        }
+
+        private bool DeliverOpening(GameItem pack, Card[] draw, ref BinderStorage destination) =>
+            DeliverPack(draw, ref destination, () => Eligible(pack),
+                PlacePhysicalCard, () => Consume(pack), item => item.Destroy());
+
+        private void OpeningDelivered(IEnumerable<Card> cards)
+        {
+            Remember(cards);
+            if (opened != null && !opened.Current) opened = BinderStorage.Read(opened.Book);
+            RefreshOpenAlbum();
+        }
+
+        private void MoveOpeningToBag(BinderStorage receipt, IEnumerable<Card> cards)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            if (receipt == null || !receipt.Current || !CanAccessBook(receipt.Book) || cards == null)
+            {
+                watch.Stop();
+                LogOpeningTiming("MoveOpeningToBag", watch.ElapsedMilliseconds, "skipped=no-receipt");
+                return;
+            }
+            var staged = new List<GameItem>();
+            bool committed = false;
+            try
+            {
+                foreach (var card in cards)
+                {
+                    if (card != null && receipt.Cards.StoredCount(card) > 0 && PlacePhysicalCard(card, staged))
+                        receipt.Cards.TakeOneStored(card);
+                }
+                committed = CanAccessBook(receipt.Book) && receipt.Commit();
+            }
+            finally
+            {
+                if (!committed) foreach (var item in staged) item.Destroy();
+            }
+            RefreshOpenAlbum(receipt.Book);
+            watch.Stop();
+            LogOpeningTiming("MoveOpeningToBag", watch.ElapsedMilliseconds,
+                $"placed={staged.Count} committed={committed}");
+        }
+
         internal void DeliverSettledCards(IEnumerable<Card> cards) => SettleOpening(cards, false);
 
-        // One opening session may commit harvest or physical delivery once.
         internal void CommitOpening(int session, IEnumerable<Card> cards, bool harvest)
         {
             if (!ClaimOpeningSession(session)) return;
@@ -99,17 +159,11 @@ namespace DeepSpaceYGO
                 RefreshOpenAlbum();
                 return;
             }
+            var staged = new List<GameItem>();
             foreach (var card in draw)
             {
-                var item = PlaceSettledCard(card);
-                if (item?.parentInventory != null) continue;
-                // Physical placement failed. Keep the spawned card, or store that one
-                // copy if a binder can take it, so the opening cannot vanish.
-                if (StoreCardsIntoBinder(new[] { card }))
-                {
-                    item?.Destroy();
-                    continue;
-                }
+                if (PlacePhysicalCard(card, staged)) continue;
+                if (StoreCardsIntoBinder(new[] { card })) continue;
             }
             Remember(draw);
         }

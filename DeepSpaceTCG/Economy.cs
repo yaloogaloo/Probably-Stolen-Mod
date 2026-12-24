@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace DeepSpaceTCG
 {
-    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt, Hoarder }
+    internal enum Role { Citizen, Fighter, Fan, Collector, Merchant, Duelist, Bankrupt, Hoarder, Battler, Committee }
 
     [Serializable]
     internal sealed class Visit
@@ -12,6 +12,10 @@ namespace DeepSpaceTCG
         public int budget;
         public string favorite;
         public string[] stock;
+        public string[] battlerDeck;
+        public int battlerReward=-1;
+        public int battlerPacks;
+        public string[] committeeCards;
         public string Name => Title(role);
         public string DisplayName(string template) => Name;
         public bool Seller => role == Role.Merchant || role == Role.Duelist;
@@ -34,6 +38,14 @@ namespace DeepSpaceTCG
                             r < 9680 ? 3 : r < 9880 ? 4 : r < 9975 ? 5 : r < 9998 ? 6 : 7;
                         return Market.Prefix + pool.DrawGrade(grade, rng).Id;
                     }).ToArray();
+                    break;
+                case Role.Battler:
+                    v.battlerDeck = BuildBattlerDeck(pool, rng);
+                    v.battlerReward = RollBattlerReward(rng);
+                    if (v.battlerReward == 1) v.battlerPacks = rng.Next(3, 6);
+                    break;
+                case Role.Committee:
+                    v.committeeCards = BuildCommitteeCards(pool, rng, 0);
                     break;
                 case Role.Collector: v.budget = rng.Next(2000, 4501); break;
                 case Role.Citizen: v.budget = rng.Next(150, 501); break;
@@ -59,6 +71,83 @@ namespace DeepSpaceTCG
             return v;
         }
 
+        internal const int BattlerCreditWeight=40, BattlerPackWeight=35, BattlerRareWeight=20, BattlerDoubleRareWeight=5;
+
+        internal static Func<Card, bool> AllowedCard(CardPool pool, League league) =>
+            card => card != null && (league == null || league.StatusOf(card, pool) != Status.Banned);
+
+        internal static string[] BuildBattlerDeck(CardPool pool, Random rng, League league = null)
+        {
+            if (pool == null || rng == null) return Array.Empty<string>();
+            var allow = AllowedCard(pool, league);
+            var deck = new string[20];
+            for (int i = 0; i < deck.Length; i++)
+                deck[i] = pool.DrawGrade(rng.Next(2), rng, allow).Id;
+            return deck;
+        }
+
+        internal const int CommitteeFirstPrice=500, CommitteeSecondPrice=1500;
+
+        internal static int CommitteePickCost(int alreadyPicked) =>
+            alreadyPicked <= 0 ? CommitteeFirstPrice : CommitteeSecondPrice;
+
+        internal static bool CommitteeCanAfford(int cash, int alreadyPicked) =>
+            cash >= CommitteePickCost(alreadyPicked);
+
+        internal static readonly double[][] CommitteeSlotWeights =
+        {
+            new[] { 0d, 0d, 0d, 40d, 32d, 20d, 6d, 2d },
+            new[] { 0d, 0d, 55d, 35d, 8d, 2d, 0d, 0d },
+            new[] { 0d, 0d, 55d, 35d, 8d, 2d, 0d, 0d },
+            new[] { 0d, 40d, 50d, 10d, 0d, 0d, 0d, 0d },
+            new[] { 0d, 40d, 50d, 10d, 0d, 0d, 0d, 0d },
+            new[] { 0d, 40d, 50d, 10d, 0d, 0d, 0d, 0d },
+            new[] { 50d, 50d, 0d, 0d, 0d, 0d, 0d, 0d },
+            new[] { 50d, 50d, 0d, 0d, 0d, 0d, 0d, 0d },
+            new[] { 50d, 50d, 0d, 0d, 0d, 0d, 0d, 0d }
+        };
+
+        internal static string[] BuildCommitteeCards(CardPool pool, Random rng, int luck, League league = null)
+        {
+            if (pool == null || rng == null) return Array.Empty<string>();
+            var allow = AllowedCard(pool, league);
+            var cards = new string[CommitteeSlotWeights.Length];
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var weights = LuckMath.ApplyWeights(CommitteeSlotWeights[i], luck);
+                cards[i] = pool.DrawGrade(PickCommitteeGrade(weights, rng), rng, allow).Id;
+            }
+            return cards;
+        }
+
+        static int PickCommitteeGrade(double[] weights, Random rng)
+        {
+            double total = 0d;
+            int last = 0;
+            for (int g = 0; g < weights.Length; g++)
+            {
+                if (weights[g] > 0d)
+                {
+                    total += weights[g];
+                    last = g;
+                }
+            }
+            if (total <= 0d) return 0;
+            double roll = rng.NextDouble() * total;
+            for (int g = 0; g < weights.Length; g++)
+                if (weights[g] > 0d && (roll -= weights[g]) < 0d) return g;
+            return last;
+        }
+
+        internal static int RollBattlerReward(Random rng)
+        {
+            int ticket = rng.Next(BattlerCreditWeight + BattlerPackWeight + BattlerRareWeight + BattlerDoubleRareWeight);
+            if (ticket < BattlerCreditWeight) return 0;
+            if (ticket < BattlerCreditWeight + BattlerPackWeight) return 1;
+            if (ticket < BattlerCreditWeight + BattlerPackWeight + BattlerRareWeight) return 2;
+            return 3;
+        }
+
         internal static string Family(string name)
         {
             if(string.IsNullOrWhiteSpace(name)) return "";
@@ -73,7 +162,7 @@ namespace DeepSpaceTCG
         internal const int FanBonus = 900, StrengthBonus = 40;
         public int OfferPercent(Card card, Status status)
         {
-            if (Seller) return 0;
+            if (Seller || role == Role.Battler || role == Role.Committee) return 0;
             if (card == null) return (role==Role.Collector || role==Role.Hoarder) ? 0 : 100;
             if (role == Role.Bankrupt) return 0;
             if (status == Status.Banned && role != Role.Collector) return 0;
@@ -99,7 +188,7 @@ namespace DeepSpaceTCG
         public bool queued;
         public bool upperRoll;
 
-        static readonly Role[] GuestRoles={Role.Citizen,Role.Fighter,Role.Fan,Role.Hoarder,Role.Duelist,Role.Bankrupt};
+        static readonly Role[] GuestRoles={Role.Citizen,Role.Fighter,Role.Fan,Role.Hoarder,Role.Duelist,Role.Bankrupt,Role.Battler,Role.Committee};
         public static Agenda Plan(int day, int seed, CardPool pool)
         {
             var rng = new Random(unchecked(seed ^ (day * 1000003)));

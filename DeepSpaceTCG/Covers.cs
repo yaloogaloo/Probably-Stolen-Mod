@@ -174,6 +174,19 @@ namespace DeepSpaceTCG
                 }
             }
             catch (Exception ex) { log.Error($"TCG foil_token: {ex.Message}"); }
+            try
+            {
+                var backTex = art.CardBack();
+                if (backTex != null)
+                {
+                    var sp = backTex.isReadable ? BuildPaddedSprite(backTex, 128, 192, hiPpu) : null;
+                    if (sp == null)
+                        sp = Sprite.Create(backTex, new Rect(0, 0, backTex.width, backTex.height),
+                            new Vector2(.5f, .5f), hiPpu, 0, SpriteMeshType.FullRect);
+                    if (sp != null) mod.Sprites["card_back"] = sp;
+                }
+            }
+            catch (Exception ex) { log.Error($"TCG card_back: {ex.Message}"); }
             bool albumOk = false;
             try
             {

@@ -188,79 +188,59 @@ namespace DeepSpaceTCG
             return sub;
         }
 
-        public Card DrawGrade(int grade, Random random)
+        public Card DrawGrade(int grade, Random random) => DrawGrade(grade, random, null);
+
+        public Card DrawGrade(int grade, Random random, Func<Card, bool> allow)
         {
-            int ticket = random.Next(totals[grade]);
+            if (allow == null)
+            {
+                int ticket = random.Next(totals[grade]);
+                foreach (var card in groups[grade])
+                    if ((ticket -= card.Weight) < 0) return card;
+                throw new InvalidOperationException("Invalid card weight");
+            }
+            int allowed = 0;
             foreach (var card in groups[grade])
-                if ((ticket -= card.Weight) < 0) return card;
-            throw new InvalidOperationException("Invalid card weight");
-        }
-
-        // Positive luck boosts RR(+10%), AR(+15%), SR(+20%), SAR(+25%), UR(+25%) at full luck (100),
-        // scaling linearly with luck/100 and absorbed proportionally by lower rarities.
-        private static readonly double[] LuckHighBonuses = { 0d, 0d, 0d, 0.10d, 0.15d, 0.20d, 0.25d, 0.25d };
-
-        internal static double[] BuildLuckMultipliers(int luck)
-        {
-            if (luck <= 0) return null;
-            double t = Math.Min(1d, luck / 100d);
-            var mult = new double[Grades.Length];
-            for (int g = 0; g < Grades.Length; g++)
-                mult[g] = 1d + LuckHighBonuses[g] * t;
-            return mult;
-        }
-
-        internal static double[] CombineMultipliers(double[] a, double[] b)
-        {
-            if (a == null) return b;
-            if (b == null) return a;
-            var res = new double[Grades.Length];
-            for (int g = 0; g < Grades.Length; g++) res[g] = a[g] * b[g];
-            return res;
-        }
-
-        internal static double[] NormalizeBoostedWeights(double[] baseWeights, double[] highMults)
-        {
-            var w = new double[Grades.Length];
-            double total = 0d;
-            for (int g = 0; g < Grades.Length && g < baseWeights.Length; g++)
+                if (allow(card)) allowed += card.Weight;
+            if (allowed > 0)
             {
-                w[g] = baseWeights[g] > 0d ? baseWeights[g] : 0d;
-                total += w[g];
+                int ticket = random.Next(allowed);
+                foreach (var card in groups[grade])
+                    if (allow(card) && (ticket -= card.Weight) < 0) return card;
             }
-            if (total <= 0d || highMults == null) return w;
+            int fallback = 0;
+            foreach (var card in cardsByIndex)
+                if (allow(card)) fallback += Math.Max(1, card.Weight);
+            if (fallback <= 0) throw new InvalidOperationException("No allowed cards");
+            int pick = random.Next(fallback);
+            foreach (var card in cardsByIndex)
+                if (allow(card) && (pick -= Math.Max(1, card.Weight)) < 0) return card;
+            throw new InvalidOperationException("Invalid allowed card weight");
+        }
 
-            double highSum = 0d;
-            double lowBaseSum = 0d;
+        internal double[] SlotBaseWeights(int slot)
+        {
+            var row = new double[Grades.Length];
+            for (int g = 0; g < Grades.Length; g++) row[g] = slotWeights[slot, g];
+            return row;
+        }
+
+        internal static double[] ApplyExtraMultipliers(double[] probabilities, double[] extra)
+        {
+            if (probabilities == null) return Array.Empty<double>();
+            if (extra == null) return probabilities;
+            var weighted = new double[Grades.Length];
+            double sum = 0d;
             for (int g = 0; g < Grades.Length; g++)
             {
-                if (g >= 3)
-                {
-                    double m = g < highMults.Length && highMults[g] > 0d ? highMults[g] : 1d;
-                    w[g] *= m;
-                    highSum += w[g];
-                }
-                else
-                {
-                    lowBaseSum += w[g];
-                }
+                double p = g < probabilities.Length ? probabilities[g] : 0d;
+                double m = g < extra.Length && extra[g] > 0d ? extra[g] : 1d;
+                weighted[g] = p * m;
+                sum += weighted[g];
             }
-
-            if (lowBaseSum > 0d && highSum < total)
-            {
-                double lowScale = (total - highSum) / lowBaseSum;
-                for (int g = 0; g < 3; g++) w[g] *= lowScale;
-            }
-            else
-            {
-                double curSum = highSum + lowBaseSum;
-                if (curSum > 0d)
-                {
-                    double scale = total / curSum;
-                    for (int g = 0; g < Grades.Length; g++) w[g] *= scale;
-                }
-            }
-            return w;
+            if (sum <= 0d) return probabilities;
+            for (int g = 0; g < Grades.Length; g++) weighted[g] /= sum;
+            return weighted;
         }
 
         private static int PickWeightedGrade(double[] weights, Random random)
@@ -292,35 +272,34 @@ namespace DeepSpaceTCG
             for (int g = 0; g < Grades.Length && g < gradeWeights.Length; g++)
                 if (gradeWeights[g] > 0) { baseW[g] = gradeWeights[g]; total += gradeWeights[g]; }
             if (total <= 0d) throw new InvalidOperationException("Invalid premium pack weights");
-            var effective = NormalizeBoostedWeights(baseW, BuildLuckMultipliers(luck));
+            var effective = LuckMath.ApplyWeights(baseW, luck);
             var hand = new Card[Math.Max(1, count)];
             for (int i = 0; i < hand.Length; i++)
                 hand[i] = DrawGrade(PickWeightedGrade(effective, random), random);
             return hand;
         }
 
-        // One independent challenger at most. Equal market totals keep the first draw.
         public Card[] DrawWithLuck(Random random, int luck, Market market, League league, double[] extraMultipliers = null, CardPool marketPool = null)
         {
-            var mult = CombineMultipliers(BuildLuckMultipliers(luck), extraMultipliers);
-            var first = Draw(random, mult);
-            if(luck==0 || random.NextDouble()>=Math.Min(1d,Math.Abs((double)luck)/100d)) return first;
-            var second = Draw(random, mult);
-            long Value(Card[] cards)
-            {
-                long total=0;
-                foreach(var card in cards)
-                    total+=market.Price(card,market.Premium(league.StatusOf(card,marketPool ?? this)));
-                return total;
-            }
-            long difference=Value(second)-Value(first);
-            return (luck>0 ? difference>0 : difference<0) ? second : first;
+            if (luck == 0 && extraMultipliers == null) return Draw(random);
+            return DrawAdjusted(random, luck, extraMultipliers);
         }
 
-        public Card[] DrawSrPack(Random random)
+        public Card[] DrawSrPack(Random random, int luck = 0)
         {
-            var pack = Draw(random);
+            var pack = luck == 0 ? Draw(random) : DrawAdjusted(random, luck, null);
             pack[4] = DrawGrade(Array.IndexOf(Grades, "SR"), random);
+            return pack;
+        }
+
+        public Card[] DrawAdjusted(Random random, int luck, double[] extraMultipliers = null)
+        {
+            var pack = new Card[5];
+            for (int s = 0; s < pack.Length; s++)
+            {
+                var adjusted = ApplyExtraMultipliers(LuckMath.ApplyWeights(SlotBaseWeights(s), luck), extraMultipliers);
+                pack[s] = DrawGrade(PickWeightedGrade(adjusted, random), random);
+            }
             return pack;
         }
 
@@ -338,11 +317,9 @@ namespace DeepSpaceTCG
                 }
                 return pack;
             }
-            var row = new double[Grades.Length];
             for (int s = 0; s < pack.Length; s++)
             {
-                for (int g = 0; g < Grades.Length; g++) row[g] = slotWeights[s,g];
-                var adjusted = NormalizeBoostedWeights(row, highMultipliers);
+                var adjusted = ApplyExtraMultipliers(LuckMath.ApplyWeights(SlotBaseWeights(s), 0), highMultipliers);
                 pack[s] = DrawGrade(PickWeightedGrade(adjusted, random), random);
             }
             return pack;

@@ -151,7 +151,7 @@ namespace DeepSpaceTCG
             Card[] drawn;
             if (pack != null && pack.identifier == Market.SrPack)
             {
-                drawn = pool.DrawSrPack(random);
+                drawn = pool.DrawSrPack(random, luck);
             }
             else if (isPremium)
             {

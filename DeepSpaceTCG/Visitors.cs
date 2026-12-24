@@ -137,6 +137,8 @@ namespace DeepSpaceTCG
                 Role.Duelist => StoreClientListSupplier.CreateScavMaterialSeller(),
                 Role.Collector => StoreClientList.CreateUpperLowerVisitorLuxury(),
                 Role.Bankrupt => StoreClientList.CreateScavGeneral(),
+                Role.Battler => CreateBattlerClient(),
+                Role.Committee => CreateCommitteeClient(),
                 _ => StoreClientList.CreateSpacerClientFood()
             };
             client.identifier = id + ".visit." + visit.role;
@@ -279,6 +281,14 @@ namespace DeepSpaceTCG
                         log.Error("TCG 访客上架商品异常: " + ex);
                     }
                 });
+            }
+            else if (visit.role == Role.Battler)
+            {
+                ConfigureBattler(client, visit);
+            }
+            else if (visit.role == Role.Committee)
+            {
+                ConfigureCommittee(client, visit);
             }
             else
             {

@@ -4,5 +4,5 @@
 	"appid"		"4348910"
 	"publishedfileid"		"3858124599"
 	"contentfolder"		"D:\\project\\modder\\Probably Stolen\\DeepSpaceTCG\\package\\deep_space_tcg"
-	"changenote"		"v0.7.4 更新 / Update:\n1) 新增 SR卡包：第 1–4 张沿用普通卡包概率，第 5 张必出 SR，标价 3000。 / Added the SR booster: slots 1-4 use normal pack odds, slot 5 is always SR, priced at 3000.\n2) 现实日期 12 月 24 日与 25 日，导师上门时各赠送一次原版礼物，打开后得到 1 包 SR卡包。每个存档每天最多一次。 / On December 24 and 25, the mentor visits once per save and gives a vanilla gift that opens into one SR booster."
+	"changenote"		"v0.7.17 更新 / Update:\n修复大图预览中 UR 卡丢失周身外圈光晕的问题。 / Fixed missing outer halo effects on UR cards in the large preview."
 }

@@ -42,6 +42,10 @@ if (args.Contains("--print"))
     var printHolo = printBlue.WithPrint(PrintKind.Holographic);
     Check(Album.PrintKey(printHolo) == "ygo_001@5@H" && printHolo.DisplayRarity == "银碎 · 全息", "holo identity");
     Check(Album.ResolveKey(printPool, "ygo_001@5@H").Print == PrintKind.Holographic, "holo key restores");
+    var coffin = printPool.Find("ygo_1579");
+    Check(coffin != null && coffin.Rarity == "金碎" && coffin.AllowsRank(0), "coffin catalog stays gold-secret with common print");
+    Check(Album.PrintKey(coffin.AsPrinted(0)) == "ygo_1579@0" && coffin.AsPrinted(0).DisplayRarity == "平卡", "coffin common print key is isolated from catalog rank");
+    Check(Album.ResolveKey(printPool, "ygo_1579")?.Rarity == "金碎", "missing rank tag still falls back to catalog card");
     var printAlbum = new Album();
     printAlbum.AddStored(printBlue, 1);
     printAlbum.AddStored(printHolo, 1);

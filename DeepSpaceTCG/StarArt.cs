@@ -80,7 +80,7 @@ namespace DeepSpaceTCG
                 Fade((h-y)*w-1-x);
             }
             tex.SetPixels32(pixels);
-            tex.Apply(false,true);
+            tex.Apply(false,false);
             return tex;
         }
         public Texture2D Arena()=>Load("@arena",new[]{"Textures/duel_arena.png"},true);

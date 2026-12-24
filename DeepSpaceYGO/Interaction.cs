@@ -72,39 +72,61 @@ namespace DeepSpaceYGO
             Panel("YGO 提示").AddLabel(message).AddButton("关闭", Close).Show();
         }
 
-        internal bool PlaceCardToBagOrCounter(Card card) => PlaceSettledCard(card)?.parentInventory != null;
+        internal static GameInventory[] PhysicalCardTargets(EmporiumEntry store, bool isOutside) =>
+            store is null ? Array.Empty<GameInventory>() :
+            isOutside
+                ? new GameInventory[] { store.afterhourInventory, store.invElement, store.frontInvinvElement,
+                    store.backInvinvElement, store.backInvinvElementCounter, store.stashHolderElement }
+                : new GameInventory[] { store.invElement, store.frontInvinvElement,
+                    store.backInvinvElement, store.backInvinvElementCounter, store.stashHolderElement };
+
+        internal static bool PlaceOwnedIn(GameInventory target, GameItem item)
+        {
+            if (target == null || item == null || target.IsInsertLocked() || !GeneralHelper.MayPlayerInsertInto(target))
+                return false;
+            ModHelper.SetItemOwnerShip(item, true);
+            GraphUtils.TryAcceptAll(target, item, -1);
+            return item.parentInventory != null && GeneralHelper.IsItemEffectivelyOwned(item);
+        }
+
+        internal bool PlacePhysicalCard(Card card, List<GameItem> staged)
+        {
+            if (card == null || staged == null) return false;
+            var store = EmporiumEntry.Instance;
+            if (store == null) return false;
+            string key = Market.Prefix + card.Id;
+            var item = ModHelper.SpawnItem(key);
+            if (item == null) return false;
+            if (item.identifier != key) { item.Destroy(); return false; }
+            Configure(item, card);
+            ModHelper.SetItemOwnerShip(item, true);
+            foreach (var target in PhysicalCardTargets(store, MapUIManager.Instance != null && MapUIManager.Instance.isOutside))
+            {
+                if (!PlaceOwnedIn(target, item)) continue;
+                staged.Add(item);
+                return true;
+            }
+            if (PlayerStore.HasInstance &&
+                PlayerStore.Instance.TryAddDirectSellingItemToTable(item, true, false, true, 0) &&
+                item.parentInventory != null && GeneralHelper.IsItemEffectivelyOwned(item))
+            {
+                staged.Add(item);
+                return true;
+            }
+            if (item.parentInventory == null) item.Destroy();
+            return false;
+        }
+
+        internal bool PlaceCardToBagOrCounter(Card card)
+        {
+            var staged = new List<GameItem>();
+            return PlacePhysicalCard(card, staged);
+        }
 
         internal GameItem PlaceSettledCard(Card card)
         {
-            if (card == null) return null;
-            var store = EmporiumEntry.Instance;
-            if (store == null) return null;
-            string key = Market.Prefix + card.Id;
-            var item = ModHelper.SpawnItem(key);
-            if (item == null) return null;
-            if (item.identifier != key)
-            {
-                item.Destroy();
-                return null;
-            }
-            Configure(item, card);
-            ModHelper.SetItemOwnerShip(item, true);
-            foreach (var target in new GameInventory[] {
-                store.frontInvinvElement, store.stashHolderElement, store.invElement,
-                store.backInvinvElement, store.backInvinvElementCounter, store.showcaseElement
-            })
-            {
-                if (target == null || target.IsInsertLocked() || !GeneralHelper.MayPlayerInsertInto(target)) continue;
-                GraphUtils.TryAcceptAll(target, item);
-                if (item.parentInventory != null) return item;
-            }
-            ModHelper.MoveItemToFrontCounter(item);
-            if (item.parentInventory != null) return item;
-            ModHelper.MoveItemToInventory(item);
-            if (item.parentInventory != null) return item;
-            // Vanilla player overflow: back counter, then bag, then showcase.
-            store.TryAddToPlayerInv(item);
-            return item;
+            var staged = new List<GameItem>();
+            return PlacePhysicalCard(card, staged) && staged.Count > 0 ? staged[staged.Count - 1] : null;
         }
 
         private Card[] DrawOpening() =>

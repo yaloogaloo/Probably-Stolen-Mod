@@ -3,8 +3,8 @@
   <ID>deep_space_tcg</ID>
   <Name>Deep Space TCG</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.7.4</ModVersion>
-  <Description>Deep Space TCG v0.7.4 — SR booster pack, and a Christmas mentor gift on December 24 and 25.</Description>
+  <ModVersion>0.7.17</ModVersion>
+  <Description>Deep Space TCG v0.7.17 — UR large-preview cards restore the outer gold halo and rim particles that SAR and SR already show.</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceTCG.dll</Assembly></Assemblies>
   <Dependencies />

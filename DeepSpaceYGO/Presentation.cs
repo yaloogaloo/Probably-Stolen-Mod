@@ -85,6 +85,11 @@ namespace DeepSpaceYGO
             log?.Log($"opening-input session={openingSerial} frame={Time.frameCount} button={button} action={action} show={OpeningShowActive} lock={OpeningPointerLocked} awaitLeft={openingAwaitLeftRelease} album={albumOpen}");
         }
 
+        internal void LogOpeningTiming(string phase, long ms, string detail)
+        {
+            log?.Log($"opening-timing session={openingSerial} frame={Time.frameCount} phase={phase} ms={ms} {detail}");
+        }
+
         internal int BeginOpeningSession() => ++openingSerial;
 
         internal bool ClaimOpeningSession(int session)

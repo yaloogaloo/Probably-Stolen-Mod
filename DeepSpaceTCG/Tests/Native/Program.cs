@@ -13,6 +13,161 @@ if(args.Contains("--battle-rules"))
     BattleRulesTests.Run();
     return;
 }
+if(args.Contains("--luckmath"))
+{
+    double[] Row()
+    {
+        var row=new double[CardPool.Grades.Length];
+        row[0]=70; row[1]=30; row[5]=10; row[7]=3;
+        return row;
+    }
+    foreach(int luck in new[]{0,50,100})
+    {
+        var w=LuckMath.ApplyWeights(Row(),luck);
+        if(Math.Abs(w.Sum()-1d)>1e-12 || w.Any(v=>v<0)) throw new Exception("luck normalize "+luck);
+    }
+    var a=LuckMath.ApplyWeights(Row(),0);
+    var b=LuckMath.ApplyWeights(Row(),50);
+    var c=LuckMath.ApplyWeights(Row(),100);
+    if(!(b[5]>a[5] && c[5]>b[5] && b[7]>a[7] && c[7]>b[7])) throw new Exception("luck weights");
+    Console.WriteLine("PASS: LuckMath 0/50/100 weights rise and normalize to 100%");
+    return;
+}
+if(args.Contains("--committee"))
+{
+    string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
+    LocalizationManager.Load("zh-CN",Read,Console.WriteLine,Console.WriteLine);
+    var pool=new CardPool(Read("Data/cards.csv"), Read("Data/slots.csv"));
+    var zh=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/zh-CN/npcs.json"));
+    if(zh["committee.name"]!="卡牌委员会的工作人员" ||
+       zh["committee_open_1"]!="想不想和我玩一个游戏" ||
+       zh["committee_open_2"]!="我这里有九张卡，进行洗切翻面后，第一次花500、第二次花1500选一张拿走，最多选两次。" ||
+       zh["committee_play"]!="玩" || zh["committee_refuse"]!="不玩" ||
+       zh["committee_no_money"]!="哎，看来你钱还不够啊。" ||
+       zh["committee_done"]!="我猜你选到了想要的卡")
+        throw new Exception("committee lines");
+    var banned=pool.Cards.Where(c=>c.Rarity is "C" or "U" or "R" or "RR" or "AR" or "SR" or "SAR" or "UR").GroupBy(c=>c.Rarity).Select(g=>g.First().Id).ToArray();
+    var league=new League{result=new Week{players=new[]{new Player()},order=new[]{0},banned=banned}};
+    var rng=new Random(711);
+    var hits=Enumerable.Range(0,9).Select(_=>new int[8]).ToArray();
+    for(int n=0;n<2000;n++)
+    {
+        var deal=Visit.BuildCommitteeCards(pool,rng,0,league);
+        if(deal.Length!=9 || deal.Any(id=>league.StatusOf(pool.Find(id),pool)==Status.Banned))
+            throw new Exception("committee deal");
+        for(int s=0;s<9;s++) hits[s][CardPool.Rank(pool.Find(deal[s]))]++;
+    }
+    if(hits[0][3]<=hits[0][4] || hits[0][4]<=hits[0][5] || hits[1][2]<=hits[1][3] ||
+       hits[3][2]<=hits[3][1] || hits[6][0]+hits[6][1]<1900)
+        throw new Exception("committee slot weights");
+    if(Visit.CommitteePickCost(0)!=500 || Visit.CommitteePickCost(1)!=1500 ||
+       Visit.CommitteeCanAfford(499,0) || !Visit.CommitteeCanAfford(500,0) ||
+       Visit.CommitteeCanAfford(1499,1) || !Visit.CommitteeCanAfford(1500,1))
+        throw new Exception("committee prices");
+    var zhUi=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/zh-CN/ui.json"));
+    if(zhUi["Committee.unknown"]!="未知卡牌" || zhUi["Committee.flip500"]!="点击花费 500 信用点翻开" ||
+       zhUi["Committee.flip1500"]!="点击花费 1500 信用点翻开")
+        throw new Exception("committee back tooltip");
+    string src=File.ReadAllText("Committee.cs");
+    if(!src.Contains("AddChoice(DirectoryMaster.Item(\"$\")") ||
+       !src.Contains("DismissCurrentClient(false,true,true)") ||
+       !src.Contains("ClientIntent.DIALOGUE") ||
+       !src.Contains("card_back") ||
+       !src.Contains("TickCommittee") ||
+       !src.Contains("Committee.unknown") ||
+       !src.Contains("BeginCommitteeFinale") ||
+       src.Contains("CurrentClientLeave") ||
+       src.Contains("RichTextBuilder(4)"))
+        throw new Exception("committee native chain");
+    if(!src.Contains("CommitteeTooltipMinWidth=220") ||
+       !src.Contains("CommitteeFinaleHold=1.9f") ||
+       !src.Contains("CommitteeCollectDelay=0.22f") ||
+       !src.Contains("CommitteeCollectDuration=0.58f") ||
+       src.Contains("deck_settle") || src.Contains("gather") ||
+       src.Contains("CommitteeShuffleArc") || src.Contains("DSTCG_COMMITTEE_GLOW") ||
+       src.Contains("tooltipRichTextFunc=(_,__,___,____,_____)"))
+        throw new Exception("committee polish chain");
+    Console.WriteLine("PASS: committee lines, 9-slot deals, prices, back tooltip, native dialogue chain");
+    return;
+}
+if(args.Contains("--battler"))
+{
+    string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
+    LocalizationManager.Load("zh-CN",Read,Console.WriteLine,Console.WriteLine);
+    var pool=new CardPool(Read("Data/cards.csv"), Read("Data/slots.csv"));
+    pool.SetDecks(DeckList.Parse(Read("Data/decks.json")));
+    BattleCatalog.Load(Read("Data/battle_cards.csv"));
+    EffectCatalog.LoadBase(Read("Data/battle_effects.json"));
+    var rng=new Random(75);
+    for(int i=0;i<40;i++)
+    {
+        var deck=Visit.BuildBattlerDeck(pool,rng);
+        if(deck.Length!=20 || deck.Any(id=>pool.Find(id)?.Rarity is not ("C" or "U")))
+            throw new Exception("battler deck rarity");
+    }
+    var bannedC=pool.Cards.First(c=>c.Rarity=="C");
+    var bannedU=pool.Cards.First(c=>c.Rarity=="U");
+    var banLeague=new League{result=new Week{players=new[]{new Player()},order=new[]{0},banned=new[]{bannedC.Id,bannedU.Id}}};
+    for(int i=0;i<40;i++)
+    {
+        var deck=Visit.BuildBattlerDeck(pool,rng,banLeague);
+        if(deck.Any(id=>banLeague.StatusOf(pool.Find(id),pool)==Status.Banned))
+            throw new Exception("battler banned card");
+    }
+    var visit=Visit.Create(Role.Battler,pool,rng);
+    if(visit.DisplayName("")!="对战党" || visit.Seller || visit.battlerDeck.Length!=20 || visit.battlerReward<0)
+        throw new Exception("battler visit");
+    var zh=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/zh-CN/npcs.json"));
+    if(zh["battler_open_1"]!="听说你很厉害，愿不愿意和我比一场。" ||
+       zh["battler_open_2"]!="当然不会让你白打，赢了我的话会给你{reward}。" ||
+       zh["battler_reward_credits"]!="500信用点" || zh["battler_reward_packs"]!="{0}包卡包" ||
+       zh["battler_reward_r"]!="两张R卡" || zh["battler_reward_rr"]!="一张RR卡" ||
+       zh["battler_fight"]!="对战" || zh["battler_refuse"]!="拒绝" ||
+       zh["battler_need_box"]!="请把卡组盒放上来吧。" || zh["battler_not_ready"]!="你的卡组还没准备好呢" ||
+       zh["battler_lose"]!="你还挺厉害的嘛，差一点就赢我了。")
+        throw new Exception("battler lines");
+    var zhUiBack=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/zh-CN/ui.json"));
+    var enUiBack=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/en/ui.json"));
+    var esUiBack=Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(Read("Data/i18n/es/ui.json"));
+    if(zhUiBack["Battler.cardBack"]!="卡背" || enUiBack["Battler.cardBack"]!="Card Back" || esUiBack["Battler.cardBack"]!="Dorso")
+        throw new Exception("battler card back names");
+    var announced=Entry.FormatBattlerOpen2(visit);
+    if(!announced.StartsWith("当然不会让你白打，赢了我的话会给你") || announced.Contains("{reward}") ||
+       !(announced.Contains("500信用点") || announced.Contains("包卡包") || announced.Contains("两张R卡") || announced.Contains("一张RR卡")))
+        throw new Exception("battler reward announce "+announced);
+    string battlerSrc=File.ReadAllText("Battler.cs");
+    if(!battlerSrc.Contains("AddChoice(DirectoryMaster.Item(\"$\")") ||
+       !battlerSrc.Contains("DismissCurrentClient(false,true,true)") ||
+       !battlerSrc.Contains("ClientIntent.DIALOGUE") ||
+       !battlerSrc.Contains("OnArrival") ||
+       !battlerSrc.Contains("OpenBattlerBox") ||
+       !battlerSrc.Contains("BattlerBackId") ||
+       !battlerSrc.Contains("TickBattlerReveal") ||
+       !battlerSrc.Contains("card_back") ||
+       !battlerSrc.Contains("Battler.cardBack") ||
+       !battlerSrc.Contains("contentWindow.IsVisible()") ||
+       battlerSrc.Contains("CurrentClientLeave") ||
+       battlerSrc.Contains("first.SetEndAction") ||
+       battlerSrc.Contains("second.SetStartAction"))
+        throw new Exception("battler native choice/leave/dispatch");
+    int credits=0,packs=0,rare=0,doubles=0;
+    var rewardRng=new Random(750);
+    for(int i=0;i<2000;i++)
+        switch(Visit.RollBattlerReward(rewardRng))
+        {
+            case 0: credits++; break;
+            case 1: packs++; break;
+            case 2: rare++; break;
+            default: doubles++; break;
+        }
+    if(doubles>=rare || rare==0 || credits==0 || packs==0) throw new Exception("battler reward weights");
+    var ready=pool.Decks[0].core_cards;
+    if(!new DeckCheck(ready,pool,new League()).Legal) throw new Exception("ready deck");
+    var match=BattleSimulator.Simulate(ready,visit.battlerDeck,pool,new Random(7));
+    if(match==null || match.WinnerIndex is not (0 or 1)) throw new Exception("battler simulate");
+    Console.WriteLine($"PASS: battler C/U deck, exact lines, rewards C{credits}/P{packs}/R{rare}/RR{doubles}, simulate {match.WinnerIndex}");
+    return;
+}
 if(args.Contains("--sr-pack") || args.Contains("--christmas"))
 {
     string Read(string path)=>File.ReadAllText(Path.Combine("package/deep_space_tcg",path));
@@ -104,6 +259,12 @@ if(args.Contains("--startup"))
     var cards=Entry.LoadBasePool(Read,false,warnings.Add,out var odds);
     if(cards.Count!=531 || odds!=fallback || cards.ReadNames(Read("card_download_map_zh.csv"))!=531 ||
        warnings.Count!=0) throw new Exception("base startup "+string.Join(",",warnings));
+    string zoomSrc=File.ReadAllText("AlbumWindow.cs");
+    if(zoomSrc.Contains("Rank == 7 ? CardWidth") || zoomSrc.Contains("rank == 7 ? 0.06f") ||
+       zoomSrc.Contains("Rank==7?.085f") || zoomSrc.Contains("0.07f + 0.04f") ||
+       !zoomSrc.Contains("float lobeW = CardWidth * .53f") ||
+       !zoomSrc.Contains("a.a = 0.22f + 0.12f * Mathf.Sin(4f * age)"))
+        throw new Exception("UR zoom outer halo");
     var packs=new List<Expansion>();
     var random=new Random(68);
     if(args.Length>1)
@@ -575,7 +736,7 @@ static void Run()
     LocalizationManager.Load("zh",p=>File.ReadAllText(Path.Combine(root,p)),Console.WriteLine,Console.WriteLine);
     if(!CardImages.HasImageHeader(File.ReadAllBytes(Path.Combine(root,"Textures","card_back.png"))))
         throw new Exception("missing packaged card back");
-    foreach(string clip in new[]{"zip","flip","rise","bloom","gold_shake","chime"})
+    foreach(string clip in new[]{"zip","flip","rise","bloom","gold_shake","chime","paper"})
         if(new FileInfo(Path.Combine(root,"Sounds",clip+".wav")).Length<=44) throw new Exception(clip);
     var xml = System.Xml.Linq.XDocument.Load(Path.Combine(root, "manifest.xml")).Root;
     var manifest = new ModManifest { ID = xml.Element("ID").Value, Name = xml.Element("Name").Value };

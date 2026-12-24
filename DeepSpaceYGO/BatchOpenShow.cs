@@ -13,7 +13,8 @@ namespace DeepSpaceYGO
         {
             readonly List<PackPage> pages;
             readonly List<Card> allCards;
-            List<Card> SettlementCards => allCards ?? batch.Cards;
+            readonly List<Card> depositedCards;
+            List<Card> SettlementCards => depositedCards ?? allCards ?? batch.Cards;
             int pageIndex;
             long grandTotal;
             Transform navigation;

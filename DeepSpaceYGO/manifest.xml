@@ -3,7 +3,7 @@
   <ID>deep_space_ygo</ID>
   <Name>深空决斗场 / DeepSpaceYGO</Name>
   <Author>自由的海鸥</Author>
-  <ModVersion>0.1.80</ModVersion>
+  <ModVersion>0.1.84</ModVersion>
   <Description>可以在空间站做一个游戏王卡贩子，开卡包，收藏稀有卡。</Description>
   <GameVersions />
   <Assemblies><Assembly>DeepSpaceYGO.dll</Assembly></Assemblies>

@@ -156,9 +156,10 @@ namespace DeepSpaceYGO
 
         internal string EnsureCardItemSprite(Card card)
         {
-            if (card == null || ModLoader.Mods == null) return "card_C";
+            if (card == null) return "card_C";
             try
             {
+                if (ModLoader.Mods == null) return "card_C";
                 string key = "card_art_" + Album.PrintKey(card);
                 var mod = ModLoader.Mods.Find(m => m.Manifest.ID == id);
                 if (mod == null) return "card_C";

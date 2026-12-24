@@ -130,6 +130,8 @@ namespace DeepSpaceYGO
             int pendingAccentRank = -1, lastAccentRank = -1;
             float lastAccentTime = -10f;
             float zipEnd;
+            BinderStorage receipt;
+            long lastFoilBuildMs;
             bool consumed, settled, disposed;
             readonly int openingSession;
             float age, finish;
@@ -139,8 +141,11 @@ namespace DeepSpaceYGO
             TextMeshProUGUI binderLabel,totalLabel;
             public bool Closed => disposed || ui == null || ui.OverlayRoot == null;
 
-            public TearShow(Entry owner, GameItem pack, string skin, Batch demo, List<PackPage> pages = null)
+            public TearShow(Entry owner, GameItem pack, string skin, Batch demo, List<PackPage> pages = null,
+                BinderStorage delivered = null, List<Card> deposited = null)
             {
+                receipt = delivered;
+                depositedCards = deposited;
                 this.pages = pages;
                 this.owner = owner;
                 this.pack = pack;
@@ -154,7 +159,6 @@ namespace DeepSpaceYGO
                 }
                 if (ui == null)
                 {
-                    if (allCards != null) owner.CommitOpening(openingSession, allCards, false);
                     disposed = true;
                     return;
                 }
@@ -336,10 +340,14 @@ namespace DeepSpaceYGO
 
             void CloseShow()
             {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 owner.HoldOpeningPointer(1);
                 owner.ArmOpeningLeftReleaseGuard();
                 if (ui != null) ui.CloseOverlay();
                 else OnCloseCleanup();
+                watch.Stop();
+                owner.LogOpeningTiming("CloseShow", watch.ElapsedMilliseconds,
+                    $"consumed={consumed} settled={settled} receipt={(receipt != null)}");
             }
 
             void OnCloseCleanup()
@@ -356,7 +364,7 @@ namespace DeepSpaceYGO
                 if (settle && consumed && !settled && batch?.Demo != true)
                 {
                     settled = true;
-                    owner.CommitOpening(openingSession, SettlementCards, false);
+                    owner.MoveOpeningToBag(receipt, SettlementCards);
                 }
                 if (flash != null) UnityEngine.Object.Destroy(flash.gameObject);
                 if (ui != null && ui.OverlayRoot != null) UnityEngine.Object.Destroy(ui.OverlayRoot);
@@ -365,22 +373,35 @@ namespace DeepSpaceYGO
 
             void SettleToBinder()
             {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 owner.LogOpeningInput(settled ? "binder-repeat" : "binder-click", "Mouse0");
                 if (settled) { CloseShow(); return; }
+                if (batch?.Demo != true && (receipt == null || !receipt.Current || !CanAccessBook(receipt.Book)))
+                {
+                    watch.Stop();
+                    owner.LogOpeningTiming("SettleToBinder", watch.ElapsedMilliseconds, "fallback=scatter");
+                    SettleToBag();
+                    return;
+                }
                 settled = true;
                 if (batch?.Demo != true)
-                {
-                    owner.CommitOpening(openingSession, SettlementCards, true);
                     owner.log.Log($"已将 {SettlementCards.Count} 张新开卡牌存入游戏王卡册");
-                }
+                watch.Stop();
+                owner.LogOpeningTiming("SettleToBinder", watch.ElapsedMilliseconds, "dest=binder");
                 CloseShow();
             }
 
             void SettleToBag()
             {
-                if (settled) { CloseShow(); return; }
-                settled = true;
-                if (batch?.Demo != true) owner.CommitOpening(openingSession, SettlementCards, false);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (!settled && batch?.Demo != true)
+                {
+                    settled = true;
+                    owner.MoveOpeningToBag(receipt, SettlementCards);
+                }
+                watch.Stop();
+                owner.LogOpeningTiming("SettleToBag", watch.ElapsedMilliseconds,
+                    $"settled={settled} receipt={(receipt != null)}");
                 CloseShow();
             }
 
@@ -574,10 +595,30 @@ namespace DeepSpaceYGO
 
             void Results()
             {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 if (!batch.Demo && !consumed)
                 {
-                    if (!Consume(pack)) { CloseShow(); owner.Report("卡包状态变化，未消耗。"); return; }
+                    receipt = owner.OpeningBook();
+                    long bookMs = watch.ElapsedMilliseconds;
+                    if (!owner.DeliverOpening(pack, batch.Cards.ToArray(), ref receipt))
+                    {
+                        watch.Stop();
+                        owner.LogOpeningTiming("Results", watch.ElapsedMilliseconds,
+                            $"deliver=fail bookMs={bookMs} dest=none");
+                        CloseShow();
+                        owner.Report(Eligible(pack) ? "空间不足或放置失败，未消耗卡包。" : "卡包状态变化，未消耗。");
+                        return;
+                    }
                     consumed = true;
+                    owner.OpeningDelivered(batch.Cards);
+                    watch.Stop();
+                    owner.LogOpeningTiming("Results", watch.ElapsedMilliseconds,
+                        $"deliver=ok bookMs={bookMs} dest={(receipt != null ? "binder" : "scatter")} cards={batch.Cards.Count}");
+                }
+                else
+                {
+                    watch.Stop();
+                    owner.LogOpeningTiming("Results", watch.ElapsedMilliseconds, "deliver=skip");
                 }
                 closeBtn.gameObject.SetActive(false);
                 guide.gameObject.SetActive(false);
@@ -588,6 +629,8 @@ namespace DeepSpaceYGO
             // Build the hidden tray in small steps. No consumption until Results().
             IEnumerator<int> PrepareTray(Batch demo)
             {
+                var trayWatch = System.Diagnostics.Stopwatch.StartNew();
+                long foilMs = 0;
                 DrawCards(demo);
                 float cur = 0.81f;
                 for (int i = 0; i < 5; i++)
@@ -601,11 +644,21 @@ namespace DeepSpaceYGO
                     cardCounted[i] = false;
                 }
                 revealEnd = flipStarts[4] + 0.30f;
+                trayWatch.Stop();
                 yield return 0;
+                trayWatch.Start();
                 CreateTray();
                 Frame();
+                trayWatch.Stop();
                 yield return 0;
-                foreach (int step in BuildResultCards()) yield return step;
+                trayWatch.Start();
+                foreach (int step in BuildResultCards())
+                {
+                    trayWatch.Stop();
+                    yield return step;
+                    trayWatch.Start();
+                }
+                foilMs = lastFoilBuildMs;
                 BuildTotal();
                 var flashRect = Node(ui.Body, 0, 0, 960, 960);
                 flashRect.anchorMin = flashRect.anchorMax = new Vector2(.5f, .5f);
@@ -622,10 +675,15 @@ namespace DeepSpaceYGO
                     flash = Box(ui.OverlayRoot.transform, -4000, -4000, 8000, 8000, Color.clear);
                     flash.rectTransform.anchorMin = flash.rectTransform.anchorMax = new Vector2(.5f, .5f);
                 }
+                trayWatch.Stop();
+                owner.LogOpeningTiming("PrepareTray", trayWatch.ElapsedMilliseconds,
+                    $"foilMs={foilMs} cards=5 baseline=reveal-ui");
             }
 
             IEnumerable<int> BuildResultCards()
             {
+                var foilWatch = System.Diagnostics.Stopwatch.StartNew();
+                lastFoilBuildMs = 0;
                 var cardBack=pages == null ? owner.art.CardBack() : null;
                 hasBack=cardBack!=null;
                 if(pages == null && !hasBack) owner.log.Warning("Missing Textures/card_back.png; using scaled reveal");
@@ -647,7 +705,9 @@ namespace DeepSpaceYGO
                     goldFoils[k] = Box(tray, 0, 0, 4, 4, Color.clear);
                     goldFoils[k].raycastTarget = false;
                 }
+                foilWatch.Stop();
                 yield return 0;
+                foilWatch.Start();
                 for(int i=0;i<5;i++)
                 {
                     var c=batch.Cards[i];
@@ -676,7 +736,12 @@ namespace DeepSpaceYGO
                     {
                         for(int k=0;k<8;k++)
                         {
-                            if(k==4) yield return 0;
+                            if(k==4)
+                            {
+                                foilWatch.Stop();
+                                yield return 0;
+                                foilWatch.Start();
+                            }
                             edges[i,k]=Box(face.transform,k*17.5f,0,18,2,Color.clear);
                             edges[i,8+k]=Box(face.transform,138,k*25.25f,2,26,Color.clear);
                             edges[i,16+k]=Box(face.transform,(7-k)*17.5f,200,18,2,Color.clear);
@@ -694,8 +759,16 @@ namespace DeepSpaceYGO
                         image.texture=cardBack;
                         image.raycastTarget=false;
                     }
-                    if(i<4) yield return i+1;
+                    if(i<4)
+                    {
+                        foilWatch.Stop();
+                        yield return i+1;
+                        foilWatch.Start();
+                    }
                 }
+                foilWatch.Stop();
+                lastFoilBuildMs = foilWatch.ElapsedMilliseconds;
+                owner.LogOpeningTiming("BuildResultCards", lastFoilBuildMs, "includes=ApplyFoil");
             }
 
             void BuildTotal()
@@ -925,7 +998,12 @@ namespace DeepSpaceYGO
 
             public void Tick(float dt)
             {
-                if(Input.GetKeyDown(KeyCode.Escape) && owner.zoomOverlay==null) { CloseShow(); return; }
+                if(Input.GetKeyDown(KeyCode.Escape) && owner.zoomOverlay==null)
+                {
+                    if (consumed && !settled && batch?.Demo != true) SettleToBag();
+                    else CloseShow();
+                    return;
+                }
                 dt=Mathf.Min(dt,.08f);
                 age+=dt;
                 var area=((RectTransform)ui.OverlayRoot.transform).rect;

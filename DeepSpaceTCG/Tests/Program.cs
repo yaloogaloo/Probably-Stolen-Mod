@@ -7,6 +7,70 @@ if(args.Contains("--album-render"))
     RunAlbumRenderTests(package);
     return;
 }
+if(args.Contains("--luckmath") || args.Contains("--committee"))
+{
+    string ReadCore(string name) => File.ReadAllText(Path.Combine(package, "Data", name + ".csv"));
+    LocalizationManager.Load("zh-CN", file => {
+        try { return File.ReadAllText(Path.Combine(package,file)); }
+        catch(FileNotFoundException) { return null; }
+    }, Console.WriteLine, Console.WriteLine);
+    var poolCore=new CardPool(ReadCore("cards"), ReadCore("slots"));
+    var marketCore=new Market(ReadCore("market"));
+    double[] BaseRow()
+    {
+        var row=new double[CardPool.Grades.Length];
+        for(int g=0;g<row.Length;g++) row[g]=g==0?70:g==1?30:g==5?10:0;
+        return row;
+    }
+    foreach(int luck in new[]{0,50,100})
+    {
+        var weights=LuckMath.ApplyWeights(BaseRow(),luck);
+        Check(Math.Abs(weights.Sum()-1d)<1e-12,"luck normalize "+luck);
+        Check(weights.All(w=>w>=0d),"luck non-negative "+luck);
+    }
+    var w0=LuckMath.ApplyWeights(BaseRow(),0);
+    var w50=LuckMath.ApplyWeights(BaseRow(),50);
+    var w100=LuckMath.ApplyWeights(BaseRow(),100);
+    Check(w50[5]>w0[5] && w100[5]>w50[5],"SR weight rises with luck");
+    var plain=new League();
+    int rank0=0,rank100=0;
+    var luckRng0=new Random(75); var luckRng100=new Random(75);
+    for(int i=0;i<20000;i++)
+    {
+        rank0+=poolCore.DrawWithLuck(luckRng0,0,marketCore,plain).Sum(c=>CardPool.Rank(c));
+        rank100+=poolCore.DrawWithLuck(luckRng100,100,marketCore,plain).Sum(c=>CardPool.Rank(c));
+    }
+    Check(rank100>rank0,"luck 100 raises mean pack rank");
+    var bannedC=poolCore.Cards.First(c=>c.Rarity=="C");
+    var bannedU=poolCore.Cards.First(c=>c.Rarity=="U");
+    var banLeague=new League{result=new Week{players=new[]{new Player()},order=new[]{0},banned=new[]{bannedC.Id,bannedU.Id}}};
+    var banRng=new Random(711);
+    for(int i=0;i<80;i++)
+    {
+        var deck=Visit.BuildBattlerDeck(poolCore,banRng,banLeague);
+        Check(deck.Length==20 && deck.All(id=>poolCore.Find(id)?.Rarity is "C" or "U"),"battler rarity");
+        Check(deck.All(id=>banLeague.StatusOf(poolCore.Find(id),poolCore)!=Status.Banned),"battler zero banned");
+    }
+    var committeeLeague=new League{result=new Week{players=new[]{new Player()},order=new[]{0},
+        banned=poolCore.Cards.Where(c=>c.Rarity is "SR" or "AR" or "SAR" or "UR" or "RR" or "R").Take(6).Select(c=>c.Id).ToArray()}};
+    var slotHits=Enumerable.Range(0,9).Select(_=>new int[8]).ToArray();
+    var committeeRng=new Random(712);
+    for(int n=0;n<3000;n++)
+    {
+        var deal=Visit.BuildCommitteeCards(poolCore,committeeRng,0,committeeLeague);
+        Check(deal.Length==9 && deal.All(id=>committeeLeague.StatusOf(poolCore.Find(id),poolCore)!=Status.Banned),"committee zero banned");
+        for(int s=0;s<9;s++) slotHits[s][CardPool.Rank(poolCore.Find(deal[s]))]++;
+    }
+    Check(slotHits[0][3]>slotHits[0][4] && slotHits[0][4]>slotHits[0][5] && slotHits[0][7]>0,"jackpot slot");
+    Check(slotHits[1][2]>slotHits[1][3] && slotHits[2][2]>slotHits[2][3],"second slots");
+    Check(slotHits[3][2]>slotHits[3][1] && slotHits[4][2]>slotHits[4][1] && slotHits[5][2]>slotHits[5][1],"floor slots");
+    Check(slotHits[6][0]+slotHits[6][1]==3000 && slotHits[7][0]+slotHits[7][1]==3000 && slotHits[8][0]+slotHits[8][1]==3000,"filler slots");
+    Check(Visit.CommitteePickCost(0)==500 && Visit.CommitteePickCost(1)==1500 &&
+          !Visit.CommitteeCanAfford(499,0) && Visit.CommitteeCanAfford(500,0) &&
+          !Visit.CommitteeCanAfford(1499,1) && Visit.CommitteeCanAfford(1500,1),"committee prices");
+    Console.WriteLine($"PASS: LuckMath, battler zero-ban, committee slots, pack rank {rank0}->{rank100}");
+    return;
+}
 if(args.Contains("--dlc"))
 {
     string dlcCards=Read("cards"), dlcSlots=Read("slots");
@@ -175,42 +239,38 @@ Check(new CardPool(cards.Trim() + "\nextra,测试,草,C,1,100", slots).Count == 
 Console.WriteLine($"PASS: 531 cards, 5 x 1000000 rolls, UR boundaries, {white} white / 1000000 packs, 7 invalid inputs");
 var market = new Market(Read("market"));
 {
+    double[] BaseRow()
+    {
+        var row=new double[CardPool.Grades.Length];
+        for(int g=0;g<row.Length;g++) row[g]=g==0?70:g==1?30:g==5?10:0;
+        return row;
+    }
+    foreach(int luck in new[]{0,50,100})
+    {
+        var weights=LuckMath.ApplyWeights(BaseRow(),luck);
+        Check(Math.Abs(weights.Sum()-1d)<1e-12,"luck normalize "+luck);
+        Check(weights.All(w=>w>=0d),"luck non-negative "+luck);
+    }
+    var w0=LuckMath.ApplyWeights(BaseRow(),0);
+    var w50=LuckMath.ApplyWeights(BaseRow(),50);
+    var w100=LuckMath.ApplyWeights(BaseRow(),100);
+    Check(w50[5]>w0[5] && w100[5]>w50[5],"SR weight rises with luck");
+    Check(LuckMath.GradeK("C")==0 && LuckMath.GradeK("U")==0 && LuckMath.GradeK("R")==0.2 &&
+          LuckMath.GradeK("RR")==0.4 && LuckMath.GradeK("AR")==0.6 && LuckMath.GradeK("SR")==0.8 &&
+          LuckMath.GradeK("SAR")==1 && LuckMath.GradeK("UR")==1,"luck k table");
     var plain=new League();
-    var reference=new Random(61075);
-    var production=new Random(61075);
-    long initial=0,final=0;
-    int redraws=0;
-    for(int i=0;i<trials;i++)
+    var zeroA=new Random(61075); var zeroB=new Random(61075);
+    for(int i=0;i<200;i++)
+        Check(pool.DrawWithLuck(zeroA,0,market,plain).Select(c=>c.Id).SequenceEqual(pool.Draw(zeroB).Select(c=>c.Id)),"luck 0 matches base draw");
+    int rank0=0,rank100=0;
+    var luckRng0=new Random(75); var luckRng100=new Random(75);
+    for(int i=0;i<20000;i++)
     {
-        var first=pool.Draw(reference);
-        int start=first.Sum(c=>c.BasePrice), best=start;
-        if(reference.NextDouble()<.75)
-        {
-            redraws++;
-            best=Math.Max(start,pool.Draw(reference).Sum(c=>c.BasePrice));
-        }
-        int actualValue=pool.DrawWithLuck(production,75,market,plain).Sum(c=>c.BasePrice);
-        Check(actualValue==best,"luck +75 selection");
-        initial+=start;
-        final+=actualValue;
+        rank0+=pool.DrawWithLuck(luckRng0,0,market,plain).Sum(c=>CardPool.Rank(c));
+        rank100+=pool.DrawWithLuck(luckRng100,100,market,plain).Sum(c=>CardPool.Rank(c));
     }
-    Console.WriteLine($"PASS: {trials} paired draws, redraws={redraws}, baseline={initial/(double)trials:F5}, luck75={final/(double)trials:F5}");
-    var priced=new League{result=new Week{order=new[]{0,1,2,3},hot=new[]{"dstcg_001"},cold=new[]{"dstcg_002"}}};
-    long Value(Card[] pack)=>pack.Sum(c=>(long)market.Price(c,market.Premium(priced.StatusOf(c,pool))));
-    foreach(int luck in new[]{0,100,-75,-100,int.MinValue,int.MaxValue})
-    {
-        var a=new Random(610);var b=new Random(610);
-        for(int i=0;i<2000;i++)
-        {
-            var winner=pool.Draw(a);
-            if(luck!=0 && a.NextDouble()<Math.Abs((double)luck)/100)
-            {
-                var challenger=pool.Draw(a);
-                if((Value(challenger)-Value(winner))*Math.Sign(luck)>0) winner=challenger;
-            }
-            Check(pool.DrawWithLuck(b,luck,market,priced).SequenceEqual(winner),"signed luck with trends");
-        }
-    }
+    Check(rank100>rank0,"luck 100 raises mean pack rank");
+    Console.WriteLine($"PASS: LuckMath 0/50/100 normalize, k table, pack rank {rank0}->{rank100}");
 }
 Check(market.Price(null, 20000) == 100, "fixed pack");
 Check(market.Premium(Status.Hot) == 30000 && market.Premium(Status.Cold) == 5000 &&
@@ -237,13 +297,45 @@ for (int day = 1; day <= 365; day++)
         {
             Role.Merchant => v.stock.Length == 6 && v.stock.All(s => s == Market.Pack),
             Role.Duelist => v.stock.Length == 5 && v.stock.All(s => s.StartsWith(Market.Prefix)),
+            Role.Battler => v.battlerDeck?.Length == 20 && v.battlerDeck.All(id => pool.Find(id)?.Rarity is "C" or "U"),
+            Role.Committee => v.committeeCards?.Length == 9 && v.committeeCards.All(id => pool.Find(id) != null),
             Role.Citizen => v.budget is >= 150 and <= 500,
             Role.Collector => v.budget is >= 2000 and <= 4500,
             _ => v.budget is >= 500 and <= 1500
         }, "stock or budget");
-        if (!v.Seller) Check(v.OfferPercent(null, Status.Banned) == 100 &&
+        if (!v.Seller && v.role != Role.Battler && v.role != Role.Committee) Check(v.OfferPercent(null, Status.Banned) == 100 &&
             (v.OfferPercent(ur, Status.Banned) != 0) == (v.role == Role.Collector), "buyer policy");
     }
+}
+{
+    var bannedC=pool.Cards.First(c=>c.Rarity=="C");
+    var bannedU=pool.Cards.First(c=>c.Rarity=="U");
+    var banLeague=new League{result=new Week{players=new[]{new Player()},order=new[]{0},banned=new[]{bannedC.Id,bannedU.Id}}};
+    var banRng=new Random(711);
+    for(int i=0;i<80;i++)
+    {
+        var deck=Visit.BuildBattlerDeck(pool,banRng,banLeague);
+        Check(deck.Length==20 && deck.All(id=>pool.Find(id)?.Rarity is "C" or "U"),"battler rarity");
+        Check(deck.All(id=>banLeague.StatusOf(pool.Find(id),pool)!=Status.Banned),"battler zero banned");
+    }
+    var committeeLeague=new League{result=new Week{players=new[]{new Player()},order=new[]{0},
+        banned=pool.Cards.Where(c=>c.Rarity is "SR" or "AR" or "SAR" or "UR" or "RR" or "R").Take(6).Select(c=>c.Id).ToArray()}};
+    var slotHits=Enumerable.Range(0,9).Select(_=>new int[8]).ToArray();
+    var committeeRng=new Random(712);
+    for(int n=0;n<3000;n++)
+    {
+        var deal=Visit.BuildCommitteeCards(pool,committeeRng,0,committeeLeague);
+        Check(deal.Length==9 && deal.All(id=>committeeLeague.StatusOf(pool.Find(id),pool)!=Status.Banned),"committee zero banned");
+        for(int s=0;s<9;s++) slotHits[s][CardPool.Rank(pool.Find(deal[s]))]++;
+    }
+    Check(slotHits[0][3]>slotHits[0][4] && slotHits[0][4]>slotHits[0][5] && slotHits[0][7]>0,"jackpot slot");
+    Check(slotHits[1][2]>slotHits[1][3] && slotHits[2][2]>slotHits[2][3],"second slots");
+    Check(slotHits[3][2]>slotHits[3][1] && slotHits[4][2]>slotHits[4][1] && slotHits[5][2]>slotHits[5][1],"floor slots");
+    Check(slotHits[6][0]+slotHits[6][1]==3000 && slotHits[7][0]+slotHits[7][1]==3000 && slotHits[8][0]+slotHits[8][1]==3000,"filler slots");
+    Check(Visit.CommitteePickCost(0)==500 && Visit.CommitteePickCost(1)==1500 &&
+          !Visit.CommitteeCanAfford(499,0) && Visit.CommitteeCanAfford(500,0) &&
+          !Visit.CommitteeCanAfford(1499,1) && Visit.CommitteeCanAfford(1500,1),"committee prices");
+    Console.WriteLine("PASS: battler decks and committee 9-card deals exclude banned cards");
 }
 var npcConfig=Newtonsoft.Json.JsonConvert.DeserializeObject<NpcRule[]>(TestRead("Data/npcs.json"));
 foreach(var rule in npcConfig)

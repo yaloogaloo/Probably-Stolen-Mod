@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>DeepSpaceYGO</AssemblyName>
     <RootNamespace>DeepSpaceYGO</RootNamespace>
-    <Version>0.1.80</Version>
+    <Version>0.1.84</Version>
     <DebugType>none</DebugType>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">F:\SteamLibrary\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</GameManagedDir>
     <OutputPath>package/deep_space_ygo/</OutputPath>

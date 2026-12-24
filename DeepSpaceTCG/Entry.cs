@@ -250,6 +250,8 @@ namespace DeepSpaceTCG
                 .SetSpriteAndShapeFromMod(id, "foil_token")));
             directory.Add(Market.LuckyCard, () => ConfigureLuckyCard(ItemDirectory.CreateEmptyItem(Market.LuckyCard)
                 .SetSpriteAndShapeFromMod(id, "lucky_card")));
+            directory.Add(BattlerBackId, () => ConfigureBattlerBack(ItemDirectory.CreateEmptyItem(BattlerBackId)
+                .SetSpriteAndShapeFromMod(id, "card_back")));
             foreach (var pair in catalog) directory.Add(pair.Key, () => Make(pair.Key, pair.Value));
         }
 
@@ -407,6 +409,11 @@ namespace DeepSpaceTCG
         {
             internal static bool Prefix(GameItem __instance, ref long __result)
             {
+                if (Active?.IsCommitteeFaceDown(__instance) == true)
+                {
+                    __result = 0;
+                    return false;
+                }
                 var card = PhysicalCard(__instance);
                 if (card == null) return true;
                 __result = card.BasePrice;
@@ -421,6 +428,11 @@ namespace DeepSpaceTCG
         {
             internal static void Prefix(GameItem __instance, ref long __0)
             {
+                if (Active?.IsCommitteeFaceDown(__instance) == true)
+                {
+                    __0 = 0;
+                    return;
+                }
                 var card = PhysicalCard(__instance);
                 if (card == null) return;
                 var status = Active.league.StatusOf(card, Active.pool);
@@ -431,6 +443,8 @@ namespace DeepSpaceTCG
         private void AppendCardTooltip(RichTextBuilder builder, GameItem item)
         {
             if (builder == null || item?.identifier == null) return;
+            if (IsCommitteeFaceDown(item))
+                return;
             if (item.identifier == Market.LuckyCard)
             {
                 int opened = ModHelper.GetModDataInt(id, LuckyCountKey, 0);
@@ -442,7 +456,8 @@ namespace DeepSpaceTCG
                 if(item.IsTag(NpcPreviewTag))
                 {
                     string title=string.IsNullOrEmpty(item.name)?L.Ui("TournamentEntry.box"):item.name;
-                    builder.AddLine($"{title} · {Contents(item).Length}/20",true,RenderHandler.ColorPalette.LightCyan);
+                    int shown=GridOf(item)?.childItems.Count ?? 0;
+                    builder.AddLine($"{title} · {shown}/20",true,RenderHandler.ColorPalette.LightCyan);
                     return;
                 }
                 foreach(var line in DeckLines(Contents(item)))

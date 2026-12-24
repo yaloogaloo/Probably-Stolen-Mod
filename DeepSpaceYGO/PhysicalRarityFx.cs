@@ -19,11 +19,34 @@ namespace DeepSpaceYGO
             RGB(0x38f2e6), RGB(0xff972b), White, RGB(0xffd324)
         };
 
+        public void Clear()
+        {
+            rank = 0;
+            age = 0f;
+            if (aura != null)
+            {
+                aura.color = Color.clear;
+                aura.enabled = false;
+            }
+            if (glint != null)
+            {
+                glint.color = Color.clear;
+                glint.enabled = false;
+            }
+            enabled = false;
+        }
+
         public void Bind(int cardRank, Texture2D glowTex)
         {
             rank = cardRank;
             hostRt = transform as RectTransform;
-            if (hostRt == null || rank < 2) return;
+            if (hostRt == null || rank < 2)
+            {
+                Clear();
+                return;
+            }
+            enabled = true;
+            if (aura != null) aura.enabled = true;
             if (aura == null && glowTex != null)
             {
                 var go = new GameObject("TCG_CardAura", typeof(RectTransform), typeof(RawImage));
@@ -91,8 +114,12 @@ namespace DeepSpaceYGO
                 var card = entry.ResolveCard(__instance);
                 if (card == null) return;
                 int rank = CardPool.Rank(card);
-                if (rank < 2) return;
                 var fx = __instance.inner.gameObject.GetComponent<PhysicalCardRarityFx>();
+                if (rank < 2)
+                {
+                    if (fx != null) fx.Clear();
+                    return;
+                }
                 if (fx == null) fx = __instance.inner.gameObject.AddComponent<PhysicalCardRarityFx>();
                 fx.Bind(rank, entry.Art.Glow());
             }

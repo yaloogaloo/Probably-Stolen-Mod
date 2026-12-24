@@ -13,6 +13,7 @@
     <Compile Include="../FoilTuning.cs" />
     <Compile Include="../LocalizationManager.cs" />
     <Compile Include="../Expansion.cs" />
+    <Compile Include="../LuckMath.cs" />
     <Compile Include="../CardPool.cs" />
     <Compile Include="../CardImages.cs" />
     <Compile Include="../Acceptance.cs" />

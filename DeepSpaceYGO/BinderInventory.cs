@@ -43,8 +43,21 @@ namespace DeepSpaceYGO
             item?.identifier == BinderId && item.parentInventory != null && item.state != null &&
             GeneralHelper.IsItemEffectivelyOwned(item);
 
-        internal static List<GameItem> Books(EmporiumEntry store) =>
-            InventoryItems(store).Where(CanAccessBook).ToList();
+        internal static List<GameItem> Books(EmporiumEntry store)
+        {
+            var items = new List<GameItem>();
+            if (store is null) return items;
+            foreach (var root in new GraphNodeStorage[] {
+                store.invElement, store.selectedBackpack, store.frontInvinvElement,
+                store.backInvinvElement, store.backInvinvElementCounter, store.showcaseElement,
+                store.stashHolderElement, store.bazarLeftinvElement, store.afterhourInventory,
+                store.afterhourPocketSlotInvLeft, store.afterhourPocketSlotInvRight,
+                store.afterhourPocketSlotInvBackpack, store.hirelingInv,
+                store.trashInvElement, store.trashcanInvElement
+            })
+                if (root != null) GraphUtils.CollectAllChildrenType<GameItem>(root, items);
+            return items.Distinct().Where(CanAccessBook).ToList();
+        }
 
         internal static GameItem PreferredBook(List<GameItem> books, GameItem current) =>
             current != null && books.Contains(current) ? current : books.FirstOrDefault();
@@ -190,9 +203,15 @@ namespace DeepSpaceYGO
 
         private BinderStorage OpeningBook()
         {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var books = Books(EmporiumEntry.Instance);
+            long scanMs = watch.ElapsedMilliseconds;
             CheckMigration(books);
-            return BinderStorage.Read(PreferredBook(books, opened?.Book));
+            var book = BinderStorage.Read(PreferredBook(books, opened?.Book));
+            watch.Stop();
+            LogOpeningTiming("OpeningBook", watch.ElapsedMilliseconds,
+                $"scanMs={scanMs} books={books.Count} found={(book != null)}");
+            return book;
         }
 
         internal static bool DepositPack(BinderStorage destination, Card[] draw, Func<bool> consume)

@@ -15,7 +15,9 @@ namespace DeepSpaceTCG
                 // Bind the actual native sprite; no extra moving Image over the card.
                 var image = __instance.inner.image;
                 if (image == null) return;
-                if (entry.TryGetCard(__instance.identifier, out var card))
+                if (entry.IsCommitteeFaceDown(__instance))
+                    PtcgFoil.Bind(image, -1);
+                else if (entry.TryGetCard(__instance.identifier, out var card))
                     PtcgFoil.Bind(image, CardPool.Rank(card), cardId: card.Id);
                 else if (image.GetComponent<PtcgFoil>() != null)
                     PtcgFoil.Bind(image, -1);

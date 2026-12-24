@@ -39,6 +39,7 @@ namespace DeepSpaceYGO
             if (league.agenda?.day != Today) profiles.Clear();
             league.BindBans(bans);
             league.Sync(Today, false, pool, archetypes);
+            PreheatFoil();
             BindKaibaSprite();
             BindYumaSprite();
             BindYugiSprite();
